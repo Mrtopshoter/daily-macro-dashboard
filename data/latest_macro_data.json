@@ -1,9 +1,9 @@
 {
- "fetchedAt": "2026-12-02T01:52:44.503673+00:00",
+ "fetchedAt": "2026-12-02T02:25:32.524271+00:00",
  "macro": [
   {
    "symbol": "^GSPC",
-   "name": "S&P 500",
+   "name": "标普500指数",
    "unit": "",
    "price": 7404.2001953125,
    "prevClose": 7344.72998046875,
@@ -47,13 +47,13 @@
   },
   {
    "symbol": "DX-Y.NYB",
-   "name": "DXY (US Dollar Index)",
+   "name": "美元指数 (DXY)",
    "unit": "",
-   "price": 104.73699951171875,
+   "price": 104.73200225830078,
    "prevClose": 104.38999938964844,
-   "changeAbs": 0.3470001220703125,
-   "changePct": 0.33240743758900904,
-   "asOf": "2026-12-02T01:11:46+00:00",
+   "changeAbs": 0.34200286865234375,
+   "changePct": 0.3276203378216109,
+   "asOf": "2026-12-02T02:15:14+00:00",
    "spark": [
     101.9800033569336,
     101.7300033569336,
@@ -85,19 +85,19 @@
     103.66999816894531,
     104.01000213623047,
     104.38999938964844,
-    104.73699951171875
+    104.73200225830078
    ],
    "source": "Yahoo Finance"
   },
   {
    "symbol": "BTC-USD",
-   "name": "Bitcoin",
+   "name": "比特币现货",
    "unit": "USD",
-   "price": 59690.23828125,
+   "price": 59690.9296875,
    "prevClose": 59535.66015625,
-   "changeAbs": 154.578125,
-   "changePct": 0.25963955819808365,
-   "asOf": "2026-12-02T01:21:46+00:00",
+   "changeAbs": 155.26953125,
+   "changePct": 0.2608008894879113,
+   "asOf": "2026-12-02T02:25:14+00:00",
    "spark": [
     78248.453125,
     76677.296875,
@@ -129,19 +129,19 @@
     59321.421875,
     59959.484375,
     59535.66015625,
-    59690.23828125
+    59690.9296875
    ],
    "source": "Yahoo Finance"
   },
   {
    "symbol": "CL=F",
-   "name": "WTI Crude Futures",
+   "name": "WTI 原油期货",
    "unit": "USD",
-   "price": 86.55999755859375,
+   "price": 86.43000030517578,
    "prevClose": 86.41000366210938,
-   "changeAbs": 0.149993896484375,
-   "changePct": 0.17358394876465794,
-   "asOf": "2026-12-02T01:11:46+00:00",
+   "changeAbs": 0.01999664306640625,
+   "changePct": 0.02314158340346737,
+   "asOf": "2026-12-02T02:15:10+00:00",
    "spark": [
     101.79000091552734,
     97.1500015258789,
@@ -173,19 +173,19 @@
     83.08000183105469,
     82.4000015258789,
     86.41000366210938,
-    86.55999755859375
+    86.43000030517578
    ],
    "source": "Yahoo Finance"
   },
   {
    "symbol": "GC=F",
-   "name": "Gold Futures",
+   "name": "黄金期货",
    "unit": "USD",
-   "price": 3609.800048828125,
+   "price": 3598.199951171875,
    "prevClose": 3627.699951171875,
-   "changeAbs": -17.89990234375,
-   "changePct": -0.49342290114064424,
-   "asOf": "2026-12-02T01:11:43+00:00",
+   "changeAbs": -29.5,
+   "changePct": -0.8131874299711711,
+   "asOf": "2026-12-02T02:15:19+00:00",
    "spark": [
     4142.60009765625,
     4150.0,
@@ -217,13 +217,13 @@
     3639.60009765625,
     3665.800048828125,
     3627.699951171875,
-    3609.800048828125
+    3598.199951171875
    ],
    "source": "Yahoo Finance"
   },
   {
    "symbol": "^TNX",
-   "name": "10Y Treasury Yield",
+   "name": "10年美债收益率",
    "unit": "%",
    "price": 5.053999900817871,
    "prevClose": 4.922999858856201,
@@ -267,7 +267,7 @@
   },
   {
    "symbol": "^VIX",
-   "name": "VIX",
+   "name": "VIX 波动率指数",
    "unit": "",
    "price": 19.260000228881836,
    "prevClose": 21.959999084472656,
@@ -311,7 +311,7 @@
   },
   {
    "symbol": "HYG",
-   "name": "High Yield Bond ETF (HYG)",
+   "name": "高收益债 ETF (HYG)",
    "unit": "USD",
    "price": 76.62000274658203,
    "prevClose": 76.61000061035156,
@@ -357,63 +357,63 @@
  "signals": [
   {
    "key": "equity",
-   "label": "Equity - S&P 500",
+   "label": "股票 · 标普500",
    "tone": "up",
    "value": "+0.81%",
-   "verdict": "Strong"
+   "verdict": "偏强"
   },
   {
    "key": "credit",
-   "label": "Credit - High Yield",
+   "label": "信用 · 高收益债",
    "tone": "flat",
    "value": "+0.01%",
-   "verdict": "Flat"
+   "verdict": "横盘"
   },
   {
    "key": "vol",
-   "label": "Volatility - VIX",
+   "label": "波动率 · VIX",
    "tone": "flat",
    "value": "19.26",
-   "verdict": "Moderate"
+   "verdict": "温和"
   }
  ],
- "signalSummary": "Signals diverge or move sideways; no consistent direction.",
+ "signalSummary": "三路信号互相背离或横盘，暂无一致方向。",
  "liquidity": {
-  "asOfDate": "2026-11-30",
+  "asOfDate": "2026-12-01",
   "current": {
    "dxy": 104.38999938964844,
-   "y2": 4.74,
-   "y10": 4.93,
-   "spreadBp": 19
+   "y2": 4.84,
+   "y10": 5.06,
+   "spreadBp": 22
   },
   "changes": {
    "d1": {
-    "baseDate": "2026-11-27",
-    "dxy": 0.38,
-    "y2Bp": 5,
-    "y10Bp": -1,
-    "spreadBp": -6
+    "baseDate": "2026-11-30",
+    "dxy": 0.0,
+    "y2Bp": 10,
+    "y10Bp": 13,
+    "spreadBp": 3
    },
    "d5": {
-    "baseDate": "2026-11-20",
-    "dxy": 0.58,
-    "y2Bp": 11,
-    "y10Bp": 1,
-    "spreadBp": -10
+    "baseDate": "2026-11-23",
+    "dxy": 0.07,
+    "y2Bp": 21,
+    "y10Bp": 14,
+    "spreadBp": -7
    },
    "d10": {
-    "baseDate": "2026-11-13",
-    "dxy": 0.98,
-    "y2Bp": -14,
-    "y10Bp": -22,
-    "spreadBp": -8
+    "baseDate": "2026-11-16",
+    "dxy": 0.84,
+    "y2Bp": 1,
+    "y10Bp": -6,
+    "spreadBp": -7
    },
    "d20": {
-    "baseDate": "2026-10-29",
-    "dxy": 2.35,
-    "y2Bp": 13,
-    "y10Bp": -5,
-    "spreadBp": -18
+    "baseDate": "2026-10-30",
+    "dxy": 2.51,
+    "y2Bp": 28,
+    "y10Bp": 12,
+    "spreadBp": -16
    }
   },
   "dxyDir5": "up",
@@ -422,13 +422,6 @@
   "quadrant10": 1,
   "divergent": false,
   "series": [
-   {
-    "date": "2026-10-14",
-    "dxy": 102.55000305175781,
-    "y2": 4.82,
-    "y10": 5.19,
-    "spreadBp": 37
-   },
    {
     "date": "2026-10-15",
     "dxy": 102.0,
@@ -645,14 +638,21 @@
     "y2": 4.74,
     "y10": 4.93,
     "spreadBp": 19
+   },
+   {
+    "date": "2026-12-01",
+    "dxy": 104.38999938964844,
+    "y2": 4.84,
+    "y10": 5.06,
+    "spreadBp": 22
    }
   ],
   "crossCheck": {
-   "treasury10Y": 4.93,
-   "treasuryDate": "2026-11-30",
+   "treasury10Y": 5.06,
+   "treasuryDate": "2026-12-01",
    "yahooTnx": 5.053999900817871,
    "yahooAsOf": "2026-12-01T19:59:55+00:00",
-   "diffBp": 12.4
+   "diffBp": -0.6
   },
   "sources": {
    "dxy": "Yahoo Finance (DX-Y.NYB close)",
