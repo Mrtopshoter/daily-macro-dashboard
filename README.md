@@ -30,8 +30,12 @@ All derived ratios and the quadrant judgement are self-computed and labelled as 
 
 `update_data.py` (Python stdlib only) writes `data/latest_macro_data.json`.
 GitHub Actions (`.github/workflows/update_macro_data.yml`) runs it daily at
-23:30 UTC (07:30 Beijing time), commits the JSON and deploys the static site
-to GitHub Pages. It can also be run manually from the Actions tab.
+23:30 UTC (07:30 Beijing time), assembles the static site bundle and deploys
+it to GitHub Pages — the same proven pattern as `macro-option-monitor`.
+The JSON committed in the repo serves as the fallback snapshot if a live
+fetch hits a transient error (e.g. Yahoo rate-limiting a datacenter IP);
+per-symbol fallback to the previously committed values is built into the
+script. The workflow can also be run manually from the Actions tab.
 
 Research notes / watchlist from the Muse version are owner-private data and are
 intentionally **not** part of this public repository.
