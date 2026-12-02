@@ -51,36 +51,52 @@ def fetch(url, timeout=30):
 
 
 def yahoo_chart(symbol, range_="3mo"):
-    """Return list of (date_iso, close) and meta dict. Tries query2 then query1."""
+    """Return list of (date_iso, close) and meta dict.
+
+    Yahoo rate-limits some datacenter IPs (HTTP 429). Retry across both
+    query hosts with backoff before giving up; the caller falls back to
+    the previously committed values for any symbol that still fails.
+    """
     import urllib.parse
     q = urllib.parse.quote(symbol, safe="")
     last_err = None
-    for host in ("query2", "query1"):
-        url = (f"https://{host}.finance.yahoo.com/v8/finance/chart/{q}"
-               f"?range={range_}&interval=1d")
-        try:
-            raw = fetch(url)
-            doc = json.loads(raw)
-            res = doc["chart"]["result"][0]
-            ts = res["timestamp"]
-            closes = res["indicators"]["quote"][0]["close"]
-            rows = []
-            for t, c in zip(ts, closes):
-                if c is None:
-                    continue
-                d = datetime.fromtimestamp(t, tz=timezone.utc).date().isoformat()
-                rows.append((d, float(c)))
-            # de-dupe by date, keep last
-            dedup = {}
-            for d, c in rows:
-                dedup[d] = c
-            rows = sorted(dedup.items())
-            meta = res.get("meta", {})
-            return rows, meta
-        except Exception as e:  # noqa: BLE001
-            last_err = e
-            time.sleep(1)
+    for attempt in range(4):
+        for host in ("query2", "query1"):
+            url = (f"https://{host}.finance.yahoo.com/v8/finance/chart/{q}"
+                   f"?range={range_}&interval=1d")
+            try:
+                raw = fetch(url)
+                doc = json.loads(raw)
+                res = doc["chart"]["result"][0]
+                ts = res["timestamp"]
+                closes = res["indicators"]["quote"][0]["close"]
+                rows = []
+                for t, c in zip(ts, closes):
+                    if c is None:
+                        continue
+                    d = datetime.fromtimestamp(t, tz=timezone.utc).date().isoformat()
+                    rows.append((d, float(c)))
+                dedup = {}
+                for d, c in rows:
+                    dedup[d] = c
+                rows = sorted(dedup.items())
+                meta = res.get("meta", {})
+                return rows, meta
+            except Exception as e:  # noqa: BLE001
+                last_err = e
+        time.sleep(5 * (attempt + 1))
     raise RuntimeError(f"yahoo chart failed for {symbol}: {last_err}")
+
+
+def load_previous():
+    """Previously committed JSON (present in the Actions checkout)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "data", "latest_macro_data.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def norm_tnx(v):
@@ -142,10 +158,25 @@ def quadrant(dxy_dir, spread_dir):
 
 
 def build():
+    prev = load_previous()
+    prev_macro = {m["symbol"]: m for m in (prev or {}).get("macro", [])}
     macro = []
     series_by_symbol = {}
     for symbol, name, unit in SYMBOLS:
-        rows, meta = yahoo_chart(symbol)
+        try:
+            rows, meta = yahoo_chart(symbol)
+        except Exception as e:  # noqa: BLE001
+            if symbol in prev_macro:
+                print(f"warn: {symbol} fetch failed ({e}); "
+                      "reusing previous committed values", file=sys.stderr)
+                old = prev_macro[symbol]
+                macro.append(old)
+                series_by_symbol[symbol] = [
+                    (None, c) for c in old.get("spark", [])]
+                time.sleep(2)
+                continue
+            raise
+        time.sleep(2)
         closes = [c for _, c in rows]
         if symbol == "^TNX":
             closes = [norm_tnx(c) for c in closes]
@@ -260,6 +291,11 @@ def build():
                 "yields": "U.S. Treasury Daily Par Yield Curve Rates (official CSV)",
             },
         }
+
+    if liquidity is None and prev and prev.get("liquidity"):
+        print("warn: liquidity recompute failed; reusing previous block",
+              file=sys.stderr)
+        liquidity = prev["liquidity"]
 
     return {
         "fetchedAt": datetime.now(timezone.utc).isoformat(),
