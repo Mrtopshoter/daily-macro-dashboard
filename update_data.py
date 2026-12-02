@@ -33,14 +33,14 @@ UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"}
 
 SYMBOLS = [
-    ("^GSPC",    "S&P 500",            ""),
-    ("DX-Y.NYB", "DXY (US Dollar Index)", ""),
-    ("BTC-USD",  "Bitcoin",            "USD"),
-    ("CL=F",     "WTI Crude Futures",  "USD"),
-    ("GC=F",     "Gold Futures",       "USD"),
-    ("^TNX",     "10Y Treasury Yield", "%"),
-    ("^VIX",     "VIX",                ""),
-    ("HYG",      "High Yield Bond ETF (HYG)", "USD"),
+    ("^GSPC",    "标普500指数",        ""),
+    ("DX-Y.NYB", "美元指数 (DXY)",     ""),
+    ("BTC-USD",  "比特币现货",         "USD"),
+    ("CL=F",     "WTI 原油期货",       "USD"),
+    ("GC=F",     "黄金期货",           "USD"),
+    ("^TNX",     "10年美债收益率",     "%"),
+    ("^VIX",     "VIX 波动率指数",     ""),
+    ("HYG",      "高收益债 ETF (HYG)", "USD"),
 ]
 
 
@@ -207,37 +207,46 @@ def build():
     hyg_chg = by_sym["HYG"]["changePct"]
     vix_val = by_sym["^VIX"]["price"]
     signals = [
-        {"key": "equity", "label": "Equity - S&P 500",
+        {"key": "equity", "label": "股票 · 标普500",
          "tone": "up" if spx_chg > 0.1 else ("down" if spx_chg < -0.1 else "flat"),
          "value": f"{spx_chg:+.2f}%",
-         "verdict": "Strong" if spx_chg > 0.1 else ("Weak" if spx_chg < -0.1 else "Flat")},
-        {"key": "credit", "label": "Credit - High Yield",
+         "verdict": "偏强" if spx_chg > 0.1 else ("偏弱" if spx_chg < -0.1 else "横盘")},
+        {"key": "credit", "label": "信用 · 高收益债",
          "tone": "up" if hyg_chg > 0.05 else ("down" if hyg_chg < -0.05 else "flat"),
          "value": f"{hyg_chg:+.2f}%",
-         "verdict": "Loose" if hyg_chg > 0.05 else ("Tight" if hyg_chg < -0.05 else "Flat")},
-        {"key": "vol", "label": "Volatility - VIX",
+         "verdict": "信用偏松" if hyg_chg > 0.05 else ("信用偏紧" if hyg_chg < -0.05 else "横盘")},
+        {"key": "vol", "label": "波动率 · VIX",
          "tone": "flat",
          "value": f"{vix_val:.2f}",
-         "verdict": "Calm" if vix_val < 15 else ("Moderate" if vix_val < 25 else "Stressed")},
+         "verdict": "平静" if vix_val < 15 else ("温和" if vix_val < 25 else "紧张")},
     ]
     tones = {s["tone"] for s in signals[:2]}
     if tones == {"up"}:
-        signal_summary = "Equity and credit signals agree to the upside."
+        signal_summary = "股票与信用信号同向偏强。"
     elif tones == {"down"}:
-        signal_summary = "Equity and credit signals agree to the downside."
+        signal_summary = "股票与信用信号同向偏弱。"
     else:
-        signal_summary = "Signals diverge or move sideways; no consistent direction."
+        signal_summary = "三路信号互相背离或横盘，暂无一致方向。"
 
     # --- liquidity quadrant ---
     treasury = treasury_series()
     dxy_by_date = dict(series_by_symbol["DX-Y.NYB"])
+    # Pair each Treasury date with the DXY close of that date; when Yahoo
+    # has no close for that exact date (e.g. a null bar), forward-fill the
+    # most recent prior close. This matches the Muse dashboard's pairing.
+    dxy_dates = sorted(d for d in dxy_by_date if d)
     liq_rows = []
+    last_dxy = None
+    di = 0
     for d in sorted(treasury.keys()):
-        if d in dxy_by_date:
+        while di < len(dxy_dates) and dxy_dates[di] <= d:
+            last_dxy = dxy_by_date[dxy_dates[di]]
+            di += 1
+        if last_dxy is not None:
             y2, y10 = treasury[d]
             liq_rows.append({
                 "date": d,
-                "dxy": dxy_by_date[d],
+                "dxy": last_dxy,
                 "y2": y2,
                 "y10": y10,
                 "spreadBp": round((y10 - y2) * 100),
