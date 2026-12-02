@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Macro Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         font-size: 13px; color: #1a1a2e; background: #f6f7f9; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 16px 14px 40px; }
+  h1 { font-size: 16px; font-weight: 700; margin: 4px 0 2px; }
+  h2 { font-size: 14px; font-weight: 700; margin: 22px 0 10px; }
+  .sub { color: #666; font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  .card { background: #fff; border: 1px solid #e3e6ea; border-radius: 10px; padding: 10px 12px; }
+  .card .name { color: #555; font-size: 13px; }
+  .card .price { font-size: 13px; font-weight: 800; margin: 2px 0; }
+  .up { color: #c0392b; } .down { color: #1e8449; } .flat { color: #666; }
+  .spark { height: 44px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { background: #fff; border: 1px solid #e3e6ea; border-radius: 999px; padding: 6px 12px; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; font-size: 13px; }
+  th, td { border: 1px solid #e3e6ea; padding: 7px 9px; text-align: left; vertical-align: top; }
+  tr.hl td { background: #fdf3e3; font-weight: 600; }
+  .chartbox { background: #fff; border: 1px solid #e3e6ea; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .chartbox .ttl { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .chartwrap { height: 180px; }
+  .banner { background: #fff; border: 1px solid #e3e6ea; border-left: 4px solid #e67e22;
+            border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+  .foot { color: #888; font-size: 13px; margin-top: 24px; line-height: 1.7; }
+  .chg { display: flex; gap: 10px; flex-wrap: wrap; color: #555; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Daily Macro Dashboard</h1>
+  <div class="sub" id="fetched">加载中…</div>
+
+  <h2>宏观指标</h2>
+  <div class="grid" id="macroGrid"></div>
+
+  <h2>信号交叉核验（自算）</h2>
+  <div class="chips" id="signals"></div>
+  <div class="sub" id="signalSummary" style="margin-top:8px"></div>
+
+  <h2>DXY × 美债利差（10Y-2Y）流动性象限</h2>
+  <div id="liqArea"><div class="sub">加载中…</div></div>
+
+  <div class="foot" id="sources"></div>
+</div>
+
+<script>
+Chart.defaults.font.size = 13;
+const fmt = (v, d=2) => v == null ? '—' : Number(v).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
+const sgn = (v, d=2) => (v >= 0 ? '+' : '') + fmt(v, d);
+const cls = v => v > 0 ? 'up' : (v < 0 ? 'down' : 'flat');
+const QUAD = {
+  1: {name: '象限 1 · 紧缩杀估值', desc: 'DXY 强 + 利差弱（2Y 涨更快）= 最差：高估值科技 / 加密 / 黄金 / 新兴市场承压，短债与美元现金抗跌'},
+  2: {name: '象限 2 · 结构分化', desc: 'DXY 强 + 利差强（10Y 涨更快）：本土价值 / 金融相对抗跌，TLT 受创'},
+  3: {name: '象限 3 · 流动性释放', desc: 'DXY 弱 + 利差强（2Y 跌更快）= 最好：流动性释放初期，利率敏感资产先反弹'},
+  4: {name: '象限 4 · 衰退避险', desc: 'DXY 弱 + 利差弱（10Y 跌更快）：衰退避险，TLT 最好，防信用利差扩大'},
+};
+
+async function main() {
+  const res = await fetch('data/latest_macro_data.json?t=' + Date.now());
+  const data = await res.json();
+  document.getElementById('fetched').textContent =
+    '数据更新于 ' + new Date(data.fetchedAt).toLocaleString('zh-CN', {timeZone: 'Asia/Shanghai'}) +
+    '（北京时间）· 由 GitHub Actions 每日约 07:30 自动刷新';
+
+  // macro cards
+  const grid = document.getElementById('macroGrid');
+  data.macro.forEach((m, i) => {
+    const card = document.createElement('div'); card.className = 'card';
+    card.innerHTML = `<div class="name">${m.name}（${m.symbol}）</div>
+      <div class="price">${fmt(m.price, m.symbol === 'BTC-USD' ? 0 : 2)}${m.unit ? ' ' + m.unit : ''}</div>
+      <div class="${cls(m.changePct)}">${sgn(m.changeAbs, m.symbol === 'BTC-USD' ? 0 : 2)}（${sgn(m.changePct)}%）</div>
+      <div class="spark"><canvas id="spark${i}"></canvas></div>
+      <div class="sub">来源：${m.source} · ${new Date(m.asOf).toLocaleString('zh-CN', {timeZone: 'Asia/Shanghai'})}</div>`;
+    grid.appendChild(card);
+    new Chart(document.getElementById('spark' + i), {
+      type: 'line',
+      data: {labels: m.spark.map((_, k) => k), datasets: [{data: m.spark, borderWidth: 1.5, pointRadius: 0, tension: .25,
+              borderColor: m.changePct >= 0 ? '#c0392b' : '#1e8449'}]},
+      options: {responsive: true, maintainAspectRatio: false, plugins: {legend: {display: false}, tooltip: {enabled: false}},
+                scales: {x: {display: false}, y: {display: false}}, animation: false}
+    });
+  });
+
+  // signals
+  const sig = document.getElementById('signals');
+  data.signals.forEach(s => {
+    const el = document.createElement('span'); el.className = 'chip';
+    el.innerHTML = `${s.label}：<b>${s.value}</b> · ${s.verdict}`;
+    sig.appendChild(el);
+  });
+  document.getElementById('signalSummary').textContent = data.signalSummary + '（信号为自算，仅供交叉核验）';
+
+  // liquidity
+  const L = data.liquidity, area = document.getElementById('liqArea');
+  if (!L) { area.innerHTML = '<div class="sub">流动性象限数据暂缺（财政部数据抓取失败时会出现，请看 Actions 日志）</div>'; return; }
+  const q = QUAD[L.quadrant5];
+  const chgLine = c => `<span>1日 ${sgn(c.d1.dxy)} / 利差 ${sgn(c.d1.spreadBp, 0)}bp</span>
+    <span>5日 ${sgn(c.d5.dxy)} / ${sgn(c.d5.spreadBp, 0)}bp</span>
+    <span>10日 ${sgn(c.d10.dxy)} / ${sgn(c.d10.spreadBp, 0)}bp</span>
+    <span>20日 ${sgn(c.d20.dxy)} / ${sgn(c.d20.spreadBp, 0)}bp</span>`;
+  const card = (name, val, changes) => `<div class="card"><div class="name">${name}</div>
+    <div class="price">${val}</div><div class="chg">${changes}</div></div>`;
+  const per = (c, k, bp) => [1,5,10,20].map(n => `<span>${n}日 ${sgn(c['d'+n][k], bp ? 0 : 2)}${bp ? 'bp' : ''}</span>`).join('');
+  area.innerHTML = `
+    <div class="banner"><b>${q ? q.name : '判定中'}</b>${L.divergent ? ' · 5日与10日判定分歧，属过渡期' : ''}
+      <br>${q ? q.desc : ''}
+      <br><span class="sub">判定口径：5 日变化主判定、10 日确认、1 日只展示；截至 ${L.asOfDate}</span></div>
+    <div class="grid" style="margin-top:10px">
+      ${card('美元指数 DXY', fmt(L.current.dxy), per(L.changes, 'dxy', false))}
+      ${card('2Y 美债收益率', fmt(L.current.y2) + '%', per(L.changes, 'y2Bp', true))}
+      ${card('10Y 美债收益率', fmt(L.current.y10) + '%', per(L.changes, 'y10Bp', true))}
+      ${card('利差 10Y-2Y', sgn(L.current.spreadBp, 0) + 'bp', per(L.changes, 'spreadBp', true))}
+    </div>
+    <div class="chartbox"><div class="ttl">利差（10Y-2Y，bp）· 近 ${L.series.length} 个交易日</div>
+      <div class="chartwrap"><canvas id="chSpread"></canvas></div></div>
+    <div class="chartbox"><div class="ttl">2Y 与 10Y 收益率（%）</div>
+      <div class="chartwrap"><canvas id="chYields"></canvas></div></div>
+    <table><tr><th>象限</th><th>组合</th><th>含义</th></tr>
+      ${[1,2,3,4].map(n => `<tr class="${n === L.quadrant5 ? 'hl' : ''}"><td>${QUAD[n].name.split(' · ')[0]}</td><td>${QUAD[n].name.split(' · ')[1]}</td><td>${QUAD[n].desc}</td></tr>`).join('')}
+    </table>
+    <div class="sub" style="margin-top:8px">交叉核验：财政部 10Y ${fmt(L.crossCheck.treasury10Y)}%（${L.crossCheck.treasuryDate}） vs Yahoo ^TNX ${fmt(L.crossCheck.yahooTnx)}%，差 ${sgn(L.crossCheck.diffBp, 1)}bp</div>`;
+
+  const labels = L.series.map(r => r.date.slice(5));
+  const mk = (id, datasets) => new Chart(document.getElementById(id), {
+    type: 'line', data: {labels, datasets},
+    options: {responsive: true, maintainAspectRatio: false, interaction: {mode: 'index', intersect: false},
+              scales: {x: {ticks: {maxTicksLimit: 8}}, y: {ticks: {maxTicksLimit: 6}}}, animation: false}
+  });
+  mk('chSpread', [{label: '利差 bp', data: L.series.map(r => r.spreadBp), borderColor: '#e67e22', borderWidth: 1.5, pointRadius: 0, tension: .25}]);
+  mk('chYields', [
+    {label: '10Y', data: L.series.map(r => r.y10), borderColor: '#2471a3', borderWidth: 1.5, pointRadius: 0, tension: .25},
+    {label: '2Y', data: L.series.map(r => r.y2), borderColor: '#c0392b', borderWidth: 1.5, pointRadius: 0, tension: .25},
+  ]);
+
+  document.getElementById('sources').innerHTML =
+    '数据来源：8 指标与 DXY — Yahoo Finance；2Y / 10Y — 美国财政部 Daily Treasury Par Yield Curve Rates 官方 CSV' +
+    '（当月 CSV + 按年归档 CSV，按表头定位 2 Yr / 10 Yr 列）。<br>比率与象限判定为自算。本页仅作数据展示，不构成投资建议。';
+}
+main().catch(e => { document.getElementById('fetched').textContent = '数据加载失败：' + e; });
+</script>
+</body>
+</html>
