@@ -264,16 +264,17 @@ def build():
             rows = [(d, norm_tnx(c)) for d, c in rows]
         series_by_symbol[symbol] = rows
         price = closes[-1]
-        prev = closes[-2] if len(closes) > 1 else price
+        prev_close = closes[-2] if len(closes) > 1 else price
         spark = closes[-31:]
         macro.append({
             "symbol": symbol,
             "name": name,
             "unit": unit,
             "price": price,
-            "prevClose": prev,
-            "changeAbs": price - prev,
-            "changePct": ((price - prev) / prev * 100.0) if prev else 0.0,
+            "prevClose": prev_close,
+            "changeAbs": price - prev_close,
+            "changePct": ((price - prev_close) / prev_close * 100.0)
+                          if prev_close else 0.0,
             "asOf": asof,
             "spark": spark,
             "source": source_used,
