@@ -295,12 +295,19 @@ function render(data) {
     ' · 每日约 07:30 自动更新；「实时更新」直接从你的浏览器抓最新数据并立即重绘本页，「重新载入」拉取已部署数据，「触发 Actions 更新」把新数据存档到 GitHub';
   const warn = document.getElementById('staleWarn');
   const ageH = data.dataAsOf ? (Date.now() - new Date(data.dataAsOf).getTime()) / 36e5 : 999;
-  if (data.degraded || ageH > 36) {
+  // Age-aware warning: a snapshot value from a few hours ago is not an
+  // alarm. Warn only when a fallback value is genuinely old (>48h), the
+  // liquidity block is >3 days old, or the newest data overall is >36h.
+  const staleOld = (data.macro || []).filter(m => m.stale && m.asOf &&
+    (Date.now() - new Date(m.asOf).getTime()) / 36e5 > 48).map(m => m.symbol);
+  const liqOld = data.liquidityStale && data.liquidity && data.liquidity.asOfDate &&
+    (Date.now() - new Date(data.liquidity.asOfDate).getTime()) / 864e5 > 3;
+  if (staleOld.length || liqOld || ageH > 36) {
     const parts = [];
-    if (data.staleSymbols && data.staleSymbols.length) parts.push('回退指标：' + data.staleSymbols.join('、'));
-    if (data.liquidityStale) parts.push('利差专区为上一版数据');
+    if (staleOld.length) parts.push('回退指标已超 48 小时：' + staleOld.join('、'));
+    if (liqOld) parts.push('利差专区为上一版数据');
     if (ageH > 36 && data.dataAsOf) parts.push('最新数据时间距今约 ' + Math.round(ageH) + ' 小时');
-    warn.textContent = '⚠ 数据可能已过期 — 本次更新有指标抓取失败、用了旧快照顶替。' + parts.join('；') + '。请以各卡片标注的数据时间为准。';
+    warn.textContent = '⚠ 数据可能已过期 — ' + parts.join('；') + '。可点「实时更新」从你的浏览器立即抓取最新数据，或以各卡片标注的数据时间为准。';
     warn.style.display = 'block';
   } else {
     warn.style.display = 'none';
@@ -317,7 +324,7 @@ function render(data) {
     card.innerHTML = `<div class="head"><span class="name">${m.name}</span><span class="sym">${m.symbol}</span></div>
       <div class="price">${fmt(m.price, dec)}${m.unit ? m.unit : ''}${chgHtml}</div>
       <div class="spark"><canvas id="spark${i}"></canvas></div>
-      <div class="src">来源：${m.source} · 数据时间 ${bjTime(m.asOf)}（北京）${m.stale ? ' · <b style="color:#b9770e">回退快照（抓取失败）</b>' : ''}</div>`;
+      <div class="src">来源：${m.source} · 数据时间 ${bjTime(m.asOf)}（北京）${m.stale ? ((Date.now() - new Date(m.asOf).getTime()) / 36e5 > 48 ? ' · <b style="color:#b9770e">回退快照（抓取失败）</b>' : ' · 快照值（本次抓取失败）') : ''}</div>`;
     grid.appendChild(card);
     const color = m.changePct >= 0 ? '192,57,43' : '30,132,73';
     charts.push(new Chart(document.getElementById('spark' + i), {
