@@ -152,15 +152,77 @@ def coingecko_btc_rows():
     return rows, datetime.now(timezone.utc).isoformat()
 
 
+def cboe_vix_rows():
+    """VIX daily closes from CBOE's official history CSV.
+
+    CBOE publishes the same-day close promptly, so this is fresher than
+    FRED VIXCLS (which lagged to 12/04 when CBOE already had 12/07).
+    """
+    url = ("https://cdn.cboe.com/api/global/us_indices/daily_prices/"
+           "VIX_History.csv")
+    text = fetch(url).decode("utf-8", "replace")
+    rows = []
+    for line in text.splitlines()[1:]:
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) < 5:
+            continue
+        try:
+            d = datetime.strptime(parts[0], "%m/%d/%Y").date().isoformat()
+            rows.append((d, float(parts[4])))
+        except Exception:  # noqa: BLE001
+            continue
+    if len(rows) < 2:
+        raise RuntimeError("CBOE VIX: too few rows")
+    rows = rows[-40:]
+    return rows, rows[-1][0] + "T00:00:00+00:00"
+
+
 # Per-symbol fallback sources used only when Yahoo fails (e.g. HTTP 429
 # from GitHub Actions IPs). Each returns the same daily-close series
 # definition as Yahoo's; the source actually used is recorded per symbol.
+# "^TNX" also gets a Treasury-official fallback injected in build(),
+# because the Treasury CSV is fetched there anyway.
 FALLBACK_FETCHERS = {
     "^GSPC":   [("FRED (SP500)", lambda: fred_rows("SP500"))],
     "BTC-USD": [("CoinGecko", coingecko_btc_rows),
                 ("FRED (CBBTCUSD)", lambda: fred_rows("CBBTCUSD"))],
-    "^VIX":    [("FRED (VIXCLS)", lambda: fred_rows("VIXCLS"))],
+    "^VIX":    [("CBOE (VIX 官方)", cboe_vix_rows),
+                ("FRED (VIXCLS)", lambda: fred_rows("VIXCLS"))],
     "^TNX":    [("FRED (DGS10)", lambda: fred_rows("DGS10"))],
+}
+
+
+def nasdaq_hyg_point():
+    """Latest HYG trade from Nasdaq's public quote API (single point).
+
+    Returns (price, asof_iso). Used only when the committed snapshot is
+    more than 48h old: an after-hours print is less precise than a close,
+    but far better than a multi-day-old snapshot.
+    """
+    url = "https://api.nasdaq.com/api/quote/HYG/info?assetclass=etf"
+    doc = json.loads(fetch(url))
+    p = doc["data"]["primaryData"]
+    price = float(p["lastSalePrice"].replace("$", "").replace(",", ""))
+    ts = p["lastTradeTimestamp"]  # e.g. "Dec 7, 2026 11:47 PM ET"
+    dt = datetime.strptime(ts.replace(" ET", ""), "%b %d, %Y %I:%M %p")
+    # December is EST (UTC-5); approximate ET as UTC-5 for this fallback.
+    asof = dt.strftime("%Y-%m-%dT%H:%M:%S") + "-05:00"
+    return price, asof
+
+
+def gold_api_point():
+    """Spot gold (XAU) from gold-api.com (single point, no key).
+
+    Spot is not the GC futures close; used only when the committed
+    snapshot is more than 48h old, and labelled as spot on the card.
+    """
+    doc = json.loads(fetch("https://api.gold-api.com/price/XAU"))
+    return float(doc["price"]), doc["updatedAt"].replace("Z", "+00:00")
+
+
+POINT_FETCHERS = {
+    "HYG":  ("Nasdaq (HYG 最新成交)", nasdaq_hyg_point),
+    "GC=F": ("Gold-API (现货金)", gold_api_point),
 }
 
 
@@ -220,6 +282,16 @@ def quadrant(dxy_dir, spread_dir):
 def build():
     prev = load_previous()
     prev_macro = {m["symbol"]: m for m in (prev or {}).get("macro", [])}
+    # Treasury yields are needed inside the symbol loop already (as the
+    # ^TNX fallback), so fetch them first instead of after the loop.
+    treasury = treasury_series()
+    if treasury:
+        t_rows = sorted((d, v[1]) for d, v in treasury.items())[-40:]
+        FALLBACK_FETCHERS["^TNX"] = [
+            ("美国财政部 (10Y Par Yield)",
+             lambda: (t_rows, t_rows[-1][0] + "T00:00:00+00:00")),
+            ("FRED (DGS10)", lambda: fred_rows("DGS10")),
+        ]
     macro = []
     series_by_symbol = {}
     for symbol, name, unit in SYMBOLS:
@@ -245,6 +317,42 @@ def build():
                     print(f"warn: {symbol} fallback {label} failed ({e2})",
                           file=sys.stderr)
                     rows = None
+        if rows is None and symbol in POINT_FETCHERS and symbol in prev_macro:
+            # Single-point emergency fallback (Nasdaq HYG print / spot
+            # gold): only when the snapshot is >48h old, so a fresh
+            # snapshot close is never replaced by a less precise print.
+            old0 = prev_macro[symbol]
+            try:
+                old_dt = datetime.fromisoformat(
+                    str(old0.get("asOf", "")).replace("Z", "+00:00"))
+                age_h = (datetime.now(timezone.utc) - old_dt).total_seconds() / 3600
+            except Exception:  # noqa: BLE001
+                age_h = 999
+            if age_h > 48:
+                label, fn = POINT_FETCHERS[symbol]
+                try:
+                    price, asof = fn()
+                    spark = list(old0.get("spark", []))
+                    prev_close = old0["price"]
+                    if spark:
+                        spark = spark[1:] + [price] if len(spark) > 1 else [price]
+                    macro.append({
+                        "symbol": symbol, "name": name, "unit": unit,
+                        "price": price, "prevClose": prev_close,
+                        "changeAbs": price - prev_close,
+                        "changePct": ((price - prev_close) / prev_close * 100.0)
+                                      if prev_close else 0.0,
+                        "asOf": asof, "spark": spark,
+                        "source": label, "stale": False,
+                    })
+                    series_by_symbol[symbol] = [(None, c) for c in spark]
+                    print(f"info: {symbol} served by point fallback {label}",
+                          file=sys.stderr)
+                    time.sleep(2)
+                    continue
+                except Exception as e:  # noqa: BLE001
+                    print(f"warn: {symbol} point fallback failed ({e})",
+                          file=sys.stderr)
         if rows is None:
             if symbol in prev_macro:
                 print(f"warn: {symbol} all sources failed; "
@@ -308,8 +416,7 @@ def build():
     else:
         signal_summary = "三路信号互相背离或横盘，暂无一致方向。"
 
-    # --- liquidity quadrant ---
-    treasury = treasury_series()
+    # --- liquidity quadrant --- (treasury already fetched above)
     dxy_by_date = dict(series_by_symbol["DX-Y.NYB"])
     # Pair each Treasury date with the DXY close of that date; when Yahoo
     # has no close for that exact date (e.g. a null bar), forward-fill the
