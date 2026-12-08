@@ -52,6 +52,10 @@
   <h1>Daily Macro Dashboard</h1>
   <div class="topbar">
     <div class="sub" id="fetched">加载中…</div>
+  </div>
+  <div id="staleWarn" style="display:none; background:#fdf3e3; border:1px solid #e8c98a; color:#7a4d00; border-radius:10px; padding:9px 12px; margin-top:10px;"></div>
+  <div class="topbar" style="margin-top:2px">
+    <div></div>
     <div class="btns">
       <button class="act" id="btnRefresh">手动刷新</button>
       <a class="act" href="https://github.com/Mrtopshoter/daily-macro-dashboard/actions/workflows/update_macro_data.yml" target="_blank" rel="noopener">触发更新（Actions）</a>
@@ -108,7 +112,20 @@ async function load() {
 function render(data) {
   charts.forEach(c => c.destroy()); charts = [];
   document.getElementById('fetched').textContent =
-    '更新于 ' + bjTime(data.fetchedAt) + '（北京）· GitHub Actions 每日约 07:30 自动更新；「手动刷新」重新拉取已部署的最新数据，「触发更新」到 Actions 页手动跑一次新抓取';
+    '更新于 ' + bjTime(data.fetchedAt) + '（北京）· 数据截至 ' + (data.dataAsOf ? bjTime(data.dataAsOf) : '—') +
+    ' · 每日约 07:30 自动更新；「手动刷新」重新拉取已部署的最新数据，「触发更新」到 Actions 页手动跑一次新抓取';
+  const warn = document.getElementById('staleWarn');
+  const ageH = data.dataAsOf ? (Date.now() - new Date(data.dataAsOf).getTime()) / 36e5 : 999;
+  if (data.degraded || ageH > 36) {
+    const parts = [];
+    if (data.staleSymbols && data.staleSymbols.length) parts.push('回退指标：' + data.staleSymbols.join('、'));
+    if (data.liquidityStale) parts.push('利差专区为上一版数据');
+    if (ageH > 36 && data.dataAsOf) parts.push('最新数据时间距今约 ' + Math.round(ageH) + ' 小时');
+    warn.textContent = '⚠ 数据可能已过期 — 本次更新有指标抓取失败、用了旧快照顶替。' + parts.join('；') + '。请以各卡片标注的数据时间为准。';
+    warn.style.display = 'block';
+  } else {
+    warn.style.display = 'none';
+  }
 
   // macro cards
   const grid = document.getElementById('macroGrid'); grid.innerHTML = '';
@@ -121,7 +138,7 @@ function render(data) {
     card.innerHTML = `<div class="head"><span class="name">${m.name}</span><span class="sym">${m.symbol}</span></div>
       <div class="price">${fmt(m.price, dec)}${m.unit ? m.unit : ''}${chgHtml}</div>
       <div class="spark"><canvas id="spark${i}"></canvas></div>
-      <div class="src">来源：${m.source} · 数据时间 ${bjTime(m.asOf)}（北京）</div>`;
+      <div class="src">来源：${m.source} · 数据时间 ${bjTime(m.asOf)}（北京）${m.stale ? ' · <b style="color:#b9770e">回退快照（抓取失败）</b>' : ''}</div>`;
     grid.appendChild(card);
     const color = m.changePct >= 0 ? '192,57,43' : '30,132,73';
     charts.push(new Chart(document.getElementById('spark' + i), {
