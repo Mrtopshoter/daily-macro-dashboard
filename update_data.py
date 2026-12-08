@@ -44,10 +44,15 @@ SYMBOLS = [
 ]
 
 
-def fetch(url, timeout=30):
-    req = urllib.request.Request(url, headers=UA)
+def fetch(url, timeout=30, headers=None):
+    req = urllib.request.Request(url, headers=headers or UA)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
+
+
+# FRED's edge stalls (read-timeout) for browser-like or unknown
+# User-Agents; plain HTTP-client UAs are served immediately.
+FRED_UA = {"User-Agent": "curl/8.0"}
 
 
 def yahoo_chart(symbol, range_="3mo"):
@@ -102,6 +107,61 @@ def load_previous():
 def norm_tnx(v):
     """^TNX chart closes are quoted x10 (e.g. 50.54 = 5.054%)."""
     return v / 10.0 if v > 20 else v
+
+
+def fred_rows(series_id):
+    """Daily series from FRED's keyless fredgraph CSV endpoint.
+
+    Returns (rows, asof_iso) with rows = [(date, value)] ascending.
+    FRED series typically lag 1-2 business days; values are official
+    closes and match Yahoo closes for SP500 / VIXCLS / DGS10.
+    """
+    url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
+    text = fetch(url, headers=FRED_UA).decode("utf-8", "replace")
+    rows = []
+    for line in text.splitlines():
+        parts = line.split(",")
+        if len(parts) != 2:
+            continue
+        d, v = parts[0].strip(), parts[1].strip()
+        try:
+            rows.append((d, float(v)))
+        except ValueError:
+            continue
+    if len(rows) < 2:
+        raise RuntimeError(f"FRED {series_id}: too few rows")
+    rows = rows[-40:]
+    return rows, rows[-1][0] + "T00:00:00+00:00"
+
+
+def coingecko_btc_rows():
+    """BTC-USD daily closes from CoinGecko (keyless market_chart)."""
+    url = ("https://api.coingecko.com/api/v3/coins/bitcoin/market_chart"
+           "?vs_currency=usd&days=35&interval=daily")
+    doc = json.loads(fetch(url))
+    rows = []
+    for ts_ms, price in doc.get("prices", []):
+        d = datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).date().isoformat()
+        rows.append((d, float(price)))
+    dedup = {}
+    for d, c in rows:
+        dedup[d] = c
+    rows = sorted(dedup.items())
+    if len(rows) < 2:
+        raise RuntimeError("CoinGecko BTC: too few rows")
+    return rows, datetime.now(timezone.utc).isoformat()
+
+
+# Per-symbol fallback sources used only when Yahoo fails (e.g. HTTP 429
+# from GitHub Actions IPs). Each returns the same daily-close series
+# definition as Yahoo's; the source actually used is recorded per symbol.
+FALLBACK_FETCHERS = {
+    "^GSPC":   [("FRED (SP500)", lambda: fred_rows("SP500"))],
+    "BTC-USD": [("CoinGecko", coingecko_btc_rows),
+                ("FRED (CBBTCUSD)", lambda: fred_rows("CBBTCUSD"))],
+    "^VIX":    [("FRED (VIXCLS)", lambda: fred_rows("VIXCLS"))],
+    "^TNX":    [("FRED (DGS10)", lambda: fred_rows("DGS10"))],
+}
 
 
 def treasury_series():
@@ -163,11 +223,31 @@ def build():
     macro = []
     series_by_symbol = {}
     for symbol, name, unit in SYMBOLS:
+        rows = None
+        asof = None
+        source_used = "Yahoo Finance"
         try:
             rows, meta = yahoo_chart(symbol)
+            asof_ts = meta.get("regularMarketTime")
+            asof = (datetime.fromtimestamp(asof_ts, tz=timezone.utc).isoformat()
+                    if asof_ts else rows[-1][0])
         except Exception as e:  # noqa: BLE001
+            print(f"warn: {symbol} Yahoo failed ({e}); trying fallbacks",
+                  file=sys.stderr)
+            for label, fn in FALLBACK_FETCHERS.get(symbol, []):
+                try:
+                    rows, asof = fn()
+                    source_used = label
+                    print(f"info: {symbol} served by {label}",
+                          file=sys.stderr)
+                    break
+                except Exception as e2:  # noqa: BLE001
+                    print(f"warn: {symbol} fallback {label} failed ({e2})",
+                          file=sys.stderr)
+                    rows = None
+        if rows is None:
             if symbol in prev_macro:
-                print(f"warn: {symbol} fetch failed ({e}); "
+                print(f"warn: {symbol} all sources failed; "
                       "reusing previous committed values", file=sys.stderr)
                 old = dict(prev_macro[symbol])
                 old["stale"] = True
@@ -176,7 +256,7 @@ def build():
                     (None, c) for c in old.get("spark", [])]
                 time.sleep(2)
                 continue
-            raise
+            raise RuntimeError(f"{symbol}: all sources failed")
         time.sleep(2)
         closes = [c for _, c in rows]
         if symbol == "^TNX":
@@ -186,9 +266,6 @@ def build():
         price = closes[-1]
         prev = closes[-2] if len(closes) > 1 else price
         spark = closes[-31:]
-        asof_ts = meta.get("regularMarketTime")
-        asof = (datetime.fromtimestamp(asof_ts, tz=timezone.utc).isoformat()
-                if asof_ts else rows[-1][0])
         macro.append({
             "symbol": symbol,
             "name": name,
@@ -199,7 +276,7 @@ def build():
             "changePct": ((price - prev) / prev * 100.0) if prev else 0.0,
             "asOf": asof,
             "spark": spark,
-            "source": "Yahoo Finance",
+            "source": source_used,
             "stale": False,
         })
 
@@ -312,11 +389,14 @@ def build():
 
     asofs = [m.get("asOf", "") for m in macro if m.get("asOf")]
     stale_symbols = [m["symbol"] for m in macro if m.get("stale")]
+    alt_symbols = [m["symbol"] for m in macro
+                   if not m.get("stale") and m.get("source") != "Yahoo Finance"]
     return {
         "fetchedAt": datetime.now(timezone.utc).isoformat(),
         "dataAsOf": max(asofs) if asofs else None,
         "degraded": bool(stale_symbols) or liquidity_stale,
         "staleSymbols": stale_symbols,
+        "altSymbols": alt_symbols,
         "liquidityStale": liquidity_stale,
         "macro": macro,
         "signals": signals,
