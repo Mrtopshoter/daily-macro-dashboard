@@ -169,7 +169,8 @@ def build():
             if symbol in prev_macro:
                 print(f"warn: {symbol} fetch failed ({e}); "
                       "reusing previous committed values", file=sys.stderr)
-                old = prev_macro[symbol]
+                old = dict(prev_macro[symbol])
+                old["stale"] = True
                 macro.append(old)
                 series_by_symbol[symbol] = [
                     (None, c) for c in old.get("spark", [])]
@@ -199,6 +200,7 @@ def build():
             "asOf": asof,
             "spark": spark,
             "source": "Yahoo Finance",
+            "stale": False,
         })
 
     # --- signals (self-computed from the 8 indicators, labelled as such) ---
@@ -301,13 +303,21 @@ def build():
             },
         }
 
+    liquidity_stale = False
     if liquidity is None and prev and prev.get("liquidity"):
         print("warn: liquidity recompute failed; reusing previous block",
               file=sys.stderr)
         liquidity = prev["liquidity"]
+        liquidity_stale = True
 
+    asofs = [m.get("asOf", "") for m in macro if m.get("asOf")]
+    stale_symbols = [m["symbol"] for m in macro if m.get("stale")]
     return {
         "fetchedAt": datetime.now(timezone.utc).isoformat(),
+        "dataAsOf": max(asofs) if asofs else None,
+        "degraded": bool(stale_symbols) or liquidity_stale,
+        "staleSymbols": stale_symbols,
+        "liquidityStale": liquidity_stale,
         "macro": macro,
         "signals": signals,
         "signalSummary": signal_summary,
