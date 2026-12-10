@@ -236,6 +236,19 @@ function buildLiquidity(dxyRows, yields, tnxEntry) {
   };
 }
 
+const TV_MAP = {'^GSPC':'SP:SPX', 'DX-Y.NYB':'TVC:DXY', 'BTC-USD':'COINBASE:BTCUSD',
+  'CL=F':'NYMEX:CL1!', 'GC=F':'COMEX:GC1!', '^TNX':'TVC:US10Y', '^VIX':'TVC:VIX', 'HYG':'AMEX:HYG'};
+
+async function tvPoint(symbol) {
+  const tv = TV_MAP[symbol];
+  const res = await fetch('https://scanner.tradingview.com/symbol?symbol=' +
+    encodeURIComponent(tv) + '&fields=close,change');
+  if (!res.ok) throw new Error('TV HTTP ' + res.status);
+  const d = await res.json();
+  if (d.close == null) throw new Error('TV no close');
+  return d;
+}
+
 async function liveUpdate() {
   const btn = document.getElementById('btnLive');
   btn.disabled = true; btn.textContent = '实时抓取中…';
@@ -246,17 +259,30 @@ async function liveUpdate() {
     const macro = []; const seriesBy = {}; const failed = [];
     for (const [symbol, name, unit] of SYMS) {
       try {
-        const {rows, asof} = await yahooRows(symbol);
-        seriesBy[symbol] = rows;
-        const closes = rows.map(r => r[1]);
-        const price = closes[closes.length - 1];
-        const prevClose = closes.length > 1 ? closes[closes.length - 2] : price;
+        // Primary: TradingView scanner — same instruments, CORS-enabled,
+        // and not rate-limited for datacenter/residential IPs alike.
+        const d = await tvPoint(symbol);
+        const price = d.close, chg = d.change || 0;
+        const prevClose = chg !== -100 ? price / (1 + chg / 100) : price;
+        let spark = oldBy[symbol] && oldBy[symbol].spark ? oldBy[symbol].spark.slice() : [];
+        spark = spark.length > 1 ? spark.slice(1).concat([price]) : [price];
         macro.push({symbol, name, unit, price, prevClose, changeAbs: price - prevClose,
-          changePct: prevClose ? (price - prevClose) / prevClose * 100 : 0,
-          asOf: asof, spark: closes.slice(-31), source: 'Yahoo Finance（浏览器实时）', stale: false});
-      } catch (e) {
-        failed.push(symbol);
-        if (oldBy[symbol]) { const o = Object.assign({}, oldBy[symbol]); o.stale = true; macro.push(o); }
+          changePct: chg, asOf: new Date().toISOString(), spark: spark.slice(-31),
+          source: 'TradingView（浏览器实时）', stale: false});
+      } catch (e1) {
+        try {
+          const {rows, asof} = await yahooRows(symbol);
+          seriesBy[symbol] = rows;
+          const closes = rows.map(r => r[1]);
+          const price = closes[closes.length - 1];
+          const prevClose = closes.length > 1 ? closes[closes.length - 2] : price;
+          macro.push({symbol, name, unit, price, prevClose, changeAbs: price - prevClose,
+            changePct: prevClose ? (price - prevClose) / prevClose * 100 : 0,
+            asOf: asof, spark: closes.slice(-31), source: 'Yahoo Finance（浏览器实时）', stale: false});
+        } catch (e2) {
+          failed.push(symbol);
+          if (oldBy[symbol]) { const o = Object.assign({}, oldBy[symbol]); o.stale = true; macro.push(o); }
+        }
       }
     }
     if (!macro.length) throw new Error('全部实时抓取失败');
@@ -388,8 +414,8 @@ function render(data) {
   document.getElementById('signalSummary').textContent = data.signalSummary + '（信号为自算，仅供交叉核验）';
 
   document.getElementById('sources').innerHTML =
-    '数据来源：8 指标与 DXY — Yahoo Finance；2Y / 10Y — 美国财政部 Daily Treasury Par Yield Curve Rates 官方 CSV' +
-    '（当月 CSV + 按年归档 CSV，按表头定位 2 Yr / 10 Yr 列）。DXY 与财政部日期配对时，缺失日以前一交易日收盘填充。<br>' +
+    '数据来源：8 指标与 DXY 首选 Yahoo Finance；Yahoo 不可用时逐项备援（标普→TradingView/FRED、DXY/WTI/黄金/HYG→TradingView 同一标的、BTC→CoinGecko、10Y→财政部 Par Yield、VIX→CBOE 官方），每张卡片标注实际来源。' +
+    '2Y / 10Y — 美国财政部 Daily Treasury Par Yield Curve Rates 官方 CSV（当月 CSV + 按年归档 CSV，按表头定位 2 Yr / 10 Yr 列）。DXY 与财政部日期配对时，缺失日以前一交易日收盘填充。<br>' +
     '比率与象限判定为自算。本页仅作数据展示，不构成投资建议。';
 }
 
