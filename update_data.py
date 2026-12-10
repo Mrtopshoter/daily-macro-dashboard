@@ -192,38 +192,62 @@ FALLBACK_FETCHERS = {
 }
 
 
-def nasdaq_hyg_point():
-    """Latest HYG trade from Nasdaq's public quote API (single point).
-
-    Returns (price, asof_iso). Used only when the committed snapshot is
-    more than 48h old: an after-hours print is less precise than a close,
-    but far better than a multi-day-old snapshot.
-    """
-    url = "https://api.nasdaq.com/api/quote/HYG/info?assetclass=etf"
-    doc = json.loads(fetch(url))
-    p = doc["data"]["primaryData"]
-    price = float(p["lastSalePrice"].replace("$", "").replace(",", ""))
-    ts = p["lastTradeTimestamp"]  # e.g. "Dec 7, 2026 11:47 PM ET"
-    dt = datetime.strptime(ts.replace(" ET", ""), "%b %d, %Y %I:%M %p")
-    # December is EST (UTC-5); approximate ET as UTC-5 for this fallback.
-    asof = dt.strftime("%Y-%m-%dT%H:%M:%S") + "-05:00"
-    return price, asof
-
-
-def gold_api_point():
-    """Spot gold (XAU) from gold-api.com (single point, no key).
-
-    Spot is not the GC futures close; used only when the committed
-    snapshot is more than 48h old, and labelled as spot on the card.
-    """
-    doc = json.loads(fetch("https://api.gold-api.com/price/XAU"))
-    return float(doc["price"]), doc["updatedAt"].replace("Z", "+00:00")
-
-
-POINT_FETCHERS = {
-    "HYG":  ("Nasdaq (HYG 最新成交)", nasdaq_hyg_point),
-    "GC=F": ("Gold-API (现货金)", gold_api_point),
+# TradingView's public scanner endpoint: keyless, CORS-enabled, and —
+# unlike Yahoo — not rate-limited for datacenter IPs (verified from both
+# this machine and GitHub Actions IPs on 2026-12-10). It returns the
+# latest close/last price and the day change % for the *same* instruments
+# (ICE DXY, NYMEX/COMEX front-month futures, the HYG ETF itself), so it is
+# the universal point fallback for every symbol. History is not available
+# from it, so the sparkline reuses the previous series with the new point
+# appended.
+TV_MAP = {
+    "^GSPC":    "SP:SPX",
+    "DX-Y.NYB": "TVC:DXY",
+    "BTC-USD":  "COINBASE:BTCUSD",
+    "CL=F":     "NYMEX:CL1!",
+    "GC=F":     "COMEX:GC1!",
+    "^TNX":     "TVC:US10Y",
+    "^VIX":     "TVC:VIX",
+    "HYG":      "AMEX:HYG",
 }
+
+# Symbols whose series fallback lags too much (FRED SP500 trailed two
+# days behind on 2026-12-09): try the TradingView point before it.
+TV_FIRST = {"^GSPC"}
+
+
+def tv_point(symbol):
+    """(price, change_pct, asof_iso) from the TradingView scanner."""
+    import urllib.parse
+    tv = TV_MAP[symbol]
+    url = ("https://scanner.tradingview.com/symbol?symbol="
+           + urllib.parse.quote(tv, safe="") + "&fields=close,change")
+    doc = json.loads(fetch(url))
+    price = doc.get("close")
+    if price is None:
+        raise RuntimeError(f"TradingView {tv}: no close")
+    chg = doc.get("change")
+    return (float(price), float(chg) if chg is not None else 0.0,
+            datetime.now(timezone.utc).isoformat())
+
+
+def tv_entry(symbol, name, unit, prev_macro):
+    """Build a macro entry from a TradingView point, or return None."""
+    price, chg_pct, asof = tv_point(symbol)
+    prev_close = price / (1 + chg_pct / 100.0) if chg_pct != -100 else price
+    spark = []
+    old = prev_macro.get(symbol)
+    if old and old.get("spark"):
+        spark = list(old["spark"])
+    spark = (spark[1:] + [price]) if len(spark) > 1 else [price]
+    spark = spark[-31:]
+    return {
+        "symbol": symbol, "name": name, "unit": unit,
+        "price": price, "prevClose": prev_close,
+        "changeAbs": price - prev_close, "changePct": chg_pct,
+        "asOf": asof, "spark": spark,
+        "source": "TradingView", "stale": False,
+    }
 
 
 def treasury_series():
@@ -279,6 +303,58 @@ def quadrant(dxy_dir, spread_dir):
     return None
 
 
+def make_liquidity(liq_rows, tnx):
+    """Quadrant block from paired rows, or None when history is short."""
+    if len(liq_rows) < 21:
+        return None
+    cur = liq_rows[-1]
+
+    def changes(n):
+        base = liq_rows[-1 - n]
+        return {
+            "baseDate": base["date"],
+            "dxy": round(cur["dxy"] - base["dxy"], 2),
+            "y2Bp": round((cur["y2"] - base["y2"]) * 100),
+            "y10Bp": round((cur["y10"] - base["y10"]) * 100),
+            "spreadBp": cur["spreadBp"] - base["spreadBp"],
+        }
+
+    ch = {"d1": changes(1), "d5": changes(5),
+          "d10": changes(10), "d20": changes(20)}
+
+    def direction(v):
+        return "up" if v > 0 else ("down" if v < 0 else "flat")
+
+    dxy_dir5 = direction(ch["d5"]["dxy"])
+    spread_dir5 = direction(ch["d5"]["spreadBp"])
+    q5 = quadrant(dxy_dir5, spread_dir5)
+    q10 = quadrant(direction(ch["d10"]["dxy"]),
+                   direction(ch["d10"]["spreadBp"]))
+    return {
+        "asOfDate": cur["date"],
+        "current": {"dxy": cur["dxy"], "y2": cur["y2"],
+                    "y10": cur["y10"], "spreadBp": cur["spreadBp"]},
+        "changes": ch,
+        "dxyDir5": dxy_dir5,
+        "spreadDir5": spread_dir5,
+        "quadrant5": q5,
+        "quadrant10": q10,
+        "divergent": (q5 != q10),
+        "series": liq_rows,
+        "crossCheck": {
+            "treasury10Y": cur["y10"],
+            "treasuryDate": cur["date"],
+            "yahooTnx": tnx["price"],
+            "yahooAsOf": tnx["asOf"],
+            "diffBp": round((tnx["price"] - cur["y10"]) * 100, 1),
+        },
+        "sources": {
+            "dxy": "DX-Y.NYB close (Yahoo Finance / TradingView)",
+            "yields": "U.S. Treasury Daily Par Yield Curve Rates (official CSV)",
+        },
+    }
+
+
 def build():
     prev = load_previous()
     prev_macro = {m["symbol"]: m for m in (prev or {}).get("macro", [])}
@@ -306,6 +382,19 @@ def build():
         except Exception as e:  # noqa: BLE001
             print(f"warn: {symbol} Yahoo failed ({e}); trying fallbacks",
                   file=sys.stderr)
+            if symbol in TV_FIRST:
+                try:
+                    entry = tv_entry(symbol, name, unit, prev_macro)
+                    macro.append(entry)
+                    series_by_symbol[symbol] = [
+                        (None, c) for c in entry["spark"]]
+                    print(f"info: {symbol} served by TradingView",
+                          file=sys.stderr)
+                    time.sleep(2)
+                    continue
+                except Exception as e0:  # noqa: BLE001
+                    print(f"warn: {symbol} TradingView failed ({e0})",
+                          file=sys.stderr)
             for label, fn in FALLBACK_FETCHERS.get(symbol, []):
                 try:
                     rows, asof = fn()
@@ -317,42 +406,22 @@ def build():
                     print(f"warn: {symbol} fallback {label} failed ({e2})",
                           file=sys.stderr)
                     rows = None
-        if rows is None and symbol in POINT_FETCHERS and symbol in prev_macro:
-            # Single-point emergency fallback (Nasdaq HYG print / spot
-            # gold): only when the snapshot is >48h old, so a fresh
-            # snapshot close is never replaced by a less precise print.
-            old0 = prev_macro[symbol]
+        if rows is None and symbol in TV_MAP:
+            # Universal TradingView point fallback: same instruments,
+            # no datacenter-IP rate limit. Only the snapshot remains
+            # after this.
             try:
-                old_dt = datetime.fromisoformat(
-                    str(old0.get("asOf", "")).replace("Z", "+00:00"))
-                age_h = (datetime.now(timezone.utc) - old_dt).total_seconds() / 3600
-            except Exception:  # noqa: BLE001
-                age_h = 999
-            if age_h > 48:
-                label, fn = POINT_FETCHERS[symbol]
-                try:
-                    price, asof = fn()
-                    spark = list(old0.get("spark", []))
-                    prev_close = old0["price"]
-                    if spark:
-                        spark = spark[1:] + [price] if len(spark) > 1 else [price]
-                    macro.append({
-                        "symbol": symbol, "name": name, "unit": unit,
-                        "price": price, "prevClose": prev_close,
-                        "changeAbs": price - prev_close,
-                        "changePct": ((price - prev_close) / prev_close * 100.0)
-                                      if prev_close else 0.0,
-                        "asOf": asof, "spark": spark,
-                        "source": label, "stale": False,
-                    })
-                    series_by_symbol[symbol] = [(None, c) for c in spark]
-                    print(f"info: {symbol} served by point fallback {label}",
-                          file=sys.stderr)
-                    time.sleep(2)
-                    continue
-                except Exception as e:  # noqa: BLE001
-                    print(f"warn: {symbol} point fallback failed ({e})",
-                          file=sys.stderr)
+                entry = tv_entry(symbol, name, unit, prev_macro)
+                macro.append(entry)
+                series_by_symbol[symbol] = [
+                    (None, c) for c in entry["spark"]]
+                print(f"info: {symbol} served by TradingView",
+                      file=sys.stderr)
+                time.sleep(2)
+                continue
+            except Exception as e:  # noqa: BLE001
+                print(f"warn: {symbol} TradingView failed ({e})",
+                      file=sys.stderr)
         if rows is None:
             if symbol in prev_macro:
                 print(f"warn: {symbol} all sources failed; "
@@ -439,56 +508,31 @@ def build():
                 "spreadBp": round((y10 - y2) * 100),
             })
     liq_rows = liq_rows[-32:]
-    liquidity = None
-    if len(liq_rows) >= 21:
-        cur = liq_rows[-1]
-
-        def changes(n):
-            base = liq_rows[-1 - n]
-            return {
-                "baseDate": base["date"],
-                "dxy": round(cur["dxy"] - base["dxy"], 2),
-                "y2Bp": round((cur["y2"] - base["y2"]) * 100),
-                "y10Bp": round((cur["y10"] - base["y10"]) * 100),
-                "spreadBp": cur["spreadBp"] - base["spreadBp"],
-            }
-
-        ch = {"d1": changes(1), "d5": changes(5),
-              "d10": changes(10), "d20": changes(20)}
-
-        def direction(v):
-            return "up" if v > 0 else ("down" if v < 0 else "flat")
-
-        dxy_dir5 = direction(ch["d5"]["dxy"])
-        spread_dir5 = direction(ch["d5"]["spreadBp"])
-        q5 = quadrant(dxy_dir5, spread_dir5)
-        q10 = quadrant(direction(ch["d10"]["dxy"]), direction(ch["d10"]["spreadBp"]))
-        tnx = by_sym["^TNX"]
-        liquidity = {
-            "asOfDate": cur["date"],
-            "current": {"dxy": cur["dxy"], "y2": cur["y2"],
-                        "y10": cur["y10"], "spreadBp": cur["spreadBp"]},
-            "changes": ch,
-            "dxyDir5": dxy_dir5,
-            "spreadDir5": spread_dir5,
-            "quadrant5": q5,
-            "quadrant10": q10,
-            "divergent": (q5 != q10),
-            "series": liq_rows,
-            "crossCheck": {
-                "treasury10Y": cur["y10"],
-                "treasuryDate": cur["date"],
-                "yahooTnx": tnx["price"],
-                "yahooAsOf": tnx["asOf"],
-                "diffBp": round((tnx["price"] - cur["y10"]) * 100, 1),
-            },
-            "sources": {
-                "dxy": "Yahoo Finance (DX-Y.NYB close)",
-                "yields": "U.S. Treasury Daily Par Yield Curve Rates (official CSV)",
-            },
-        }
-
+    liquidity = make_liquidity(liq_rows, by_sym["^TNX"])
     liquidity_stale = False
+    if liquidity is None and prev and prev.get("liquidity", {}).get("series"):
+        # Self-sustaining fallback: the stored series already holds the
+        # paired history, so append (or refresh) the newest Treasury date
+        # using the current DXY value from whichever source served it.
+        # This keeps the quadrant current even while Yahoo blocks the
+        # DXY daily series.
+        rows = [dict(r) for r in prev["liquidity"]["series"]]
+        if treasury:
+            last_t = max(treasury.keys())
+            y2, y10 = treasury[last_t]
+            new_row = {"date": last_t,
+                       "dxy": by_sym["DX-Y.NYB"]["price"],
+                       "y2": y2, "y10": y10,
+                       "spreadBp": round((y10 - y2) * 100)}
+            if rows and rows[-1]["date"] == last_t:
+                rows[-1] = new_row
+            elif rows and rows[-1]["date"] < last_t:
+                rows.append(new_row)
+            rows = rows[-32:]
+            liquidity = make_liquidity(rows, by_sym["^TNX"])
+            if liquidity is not None:
+                print("info: liquidity extended from stored series",
+                      file=sys.stderr)
     if liquidity is None and prev and prev.get("liquidity"):
         print("warn: liquidity recompute failed; reusing previous block",
               file=sys.stderr)
