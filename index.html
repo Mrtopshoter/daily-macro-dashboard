@@ -210,11 +210,21 @@ function parseCnbcTime(raw, isBtc = false) {
   return {date: null, iso: null};
 }
 
+async function fetchWithTimeout(url, timeoutMs = 8000) {
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, ctrl ? {signal: ctrl.signal} : undefined);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function load() {
   const btn = document.getElementById('btnRefresh');
   btn.disabled = true; btn.textContent = '载入中…';
   try {
-    const res = await fetch('data/latest_macro_data.json?t=' + Date.now());
+    const res = await fetchWithTimeout('data/latest_macro_data.json?t=' + Date.now(), 10000);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     lastData = data;
@@ -226,9 +236,9 @@ async function load() {
   }
 }
 
-async function cnbcChartRows(cnbcSym, isBtc) {
-  const url = 'https://ts-api.cnbc.com/harmony/app/charts/3M.json?symbol=' + encodeURIComponent(cnbcSym);
-  const res = await fetch(url);
+async function cnbcChartRows(cnbcSym, isBtc, range = '3M', timeoutMs = 7000) {
+  const url = `https://ts-api.cnbc.com/harmony/app/charts/${range}.json?symbol=` + encodeURIComponent(cnbcSym);
+  const res = await fetchWithTimeout(url, timeoutMs);
   if (!res.ok) throw new Error('CNBC chart HTTP ' + res.status);
   const doc = await res.json();
   const bars = (doc && doc.barData && Array.isArray(doc.barData.priceBars)) ? doc.barData.priceBars : [];
@@ -252,11 +262,11 @@ async function cnbcChartRows(cnbcSym, isBtc) {
   return sorted;
 }
 
-async function cnbcBatchQuotes() {
+async function cnbcBatchQuotes(timeoutMs = 8000) {
   const url = 'https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=' +
     encodeURIComponent(CNBC_QUOTE_SYMS.join('|')) +
     '&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json';
-  const res = await fetch(url);
+  const res = await fetchWithTimeout(url, timeoutMs);
   if (!res.ok) throw new Error('CNBC quote HTTP ' + res.status);
   const doc = await res.json();
   const raw = doc && doc.FormattedQuoteResult && doc.FormattedQuoteResult.FormattedQuote;
@@ -266,11 +276,11 @@ async function cnbcBatchQuotes() {
   return by;
 }
 
-function overlayCnbcQuote(rows, quote, isBtc) {
+function overlayCnbcQuote(rows, quote, isBtc, fallbackAsOf = null) {
   const merged = rows.map(r => [r[0], r[1]]);
   const lastBar = merged[merged.length - 1];
   const lastDate = lastBar[0];
-  let asOf = lastDate;
+  let asOf = fallbackAsOf || lastDate;
   if (!quote) return {rows: merged, asOf};
 
   const qPrice = parseNum(quote.last);
@@ -287,7 +297,7 @@ function overlayCnbcQuote(rows, quote, isBtc) {
       asOf = qTime.iso || qDate;
     } else if (qDate === lastDate) {
       merged[merged.length - 1] = [qDate, qPrice];
-      asOf = qTime.iso || qDate;
+      asOf = qTime.iso || asOf;
     }
   } else {
     const isUnchSame = qChangeRaw === 'UNCH' &&
@@ -299,21 +309,43 @@ function overlayCnbcQuote(rows, quote, isBtc) {
     if (qDate > lastDate && !isWeekendDate(qDate) && !isUnchSame && !sameSessionAsLastBar) {
       merged.push([qDate, qPrice]);
       asOf = qTime.iso || qDate;
-    } else if (qDate === lastDate && qTime.iso) {
-      asOf = qTime.iso;
+    } else if (qDate === lastDate) {
+      if (!isUnchSame) {
+        merged[merged.length - 1] = [qDate, qPrice];
+      }
+      if (qTime.iso && !isDateOnly(qTime.iso)) {
+        asOf = qTime.iso;
+      }
     }
   }
   return {rows: merged, asOf};
 }
 
-async function tvPoint(symbol) {
+async function tvPoint(symbol, timeoutMs = 4000) {
   const tv = TV_MAP[symbol];
-  const res = await fetch('https://scanner.tradingview.com/symbol?symbol=' +
-    encodeURIComponent(tv) + '&fields=close,change');
+  const res = await fetchWithTimeout('https://scanner.tradingview.com/symbol?symbol=' +
+    encodeURIComponent(tv) + '&fields=close,change', timeoutMs);
   if (!res.ok) throw new Error('TV HTTP ' + res.status);
   const d = await res.json();
   if (d.close == null || !Number.isFinite(Number(d.close))) throw new Error('TV no close');
   return d;
+}
+
+function canUseQuoteFastPath(old) {
+  if (!old || !Array.isArray(old.macro) || old.macro.length < SYMS.length) return false;
+  const by = {};
+  old.macro.forEach(m => { if (m && m.symbol) by[m.symbol] = m; });
+  for (const [sym] of SYMS) {
+    const m = by[sym];
+    if (!m || m.stale || !Array.isArray(m.spark) || m.spark.length < 20) return false;
+    if (!Array.isArray(m.sparkDates) || m.sparkDates.length !== m.spark.length) return false;
+  }
+  const L = old.liquidity;
+  if (!L || old.liquidityStale || !Array.isArray(L.series) || L.series.length < 21 || !L.asOfDate) return false;
+  if (L.continuity && L.continuity.ok === false) return false;
+  const refDate = lastTradingDateNy();
+  const lagDays = Math.round((Date.parse(refDate + 'T00:00:00Z') - Date.parse(L.asOfDate + 'T00:00:00Z')) / 86400000);
+  return Number.isFinite(lagDays) && lagDays <= 4;
 }
 
 function mergeSparkDateAware(oldItem, price, symbol) {
@@ -485,48 +517,68 @@ function buildLiquidity(dxyRows, yields, tnxEntry, opts = {}) {
 
 async function liveUpdate() {
   const btn = document.getElementById('btnLive');
-  btn.disabled = true; btn.textContent = '实时抓取中…';
+  btn.disabled = true; btn.textContent = '实时报价抓取中…';
   const note = document.getElementById('fetched');
   const t0 = performance.now();
   try {
     let old = lastData;
     if (!old) {
       try {
-        const res = await fetch('data/latest_macro_data.json?t=' + Date.now());
+        const res = await fetchWithTimeout('data/latest_macro_data.json?t=' + Date.now(), 6000);
         if (res.ok) old = await res.json();
       } catch (_) {}
     }
     old = old || {};
     const oldBy = {}; (old.macro || []).forEach(m => oldBy[m.symbol] = m);
 
-    // Zero-proxy parallel fetch: 8 macro charts + US2Y chart + 1 batch live quote call
-    const chartSymbols = SYMS.map(([sym]) => [sym, CNBC_MAP[sym], sym === 'BTC-USD']);
-    chartSymbols.push(['US2Y', 'US2Y', false]);
-
-    const [quoteResult, ...chartResults] = await Promise.allSettled([
-      cnbcBatchQuotes(),
-      ...chartSymbols.map(([, cnbcSym, isBtc]) => cnbcChartRows(cnbcSym, isBtc)),
-    ]);
-
-    const quotesBy = quoteResult.status === 'fulfilled' ? quoteResult.value : {};
+    const fastPath = canUseQuoteFastPath(old);
+    let quotesBy = {};
     const chartByKey = {};
-    chartSymbols.forEach(([key], idx) => {
-      const r = chartResults[idx];
-      if (r.status === 'fulfilled') chartByKey[key] = r.value;
-    });
+
+    if (fastPath) {
+      // Fast path: 1 single ~8 KB CNBC batch quote request (8s hard timeout),
+      // overlaying onto verified continuous 31-day history already in memory.
+      try {
+        quotesBy = await cnbcBatchQuotes(8000);
+      } catch (_) {
+        quotesBy = {};
+      }
+    } else {
+      // Full rebuild path (only when local snapshot is missing, broken, or >4 days old)
+      btn.textContent = '补全历史日线中…';
+      const chartSymbols = SYMS.map(([sym]) => [sym, CNBC_MAP[sym], sym === 'BTC-USD']);
+      chartSymbols.push(['US2Y', 'US2Y', false]);
+      const [quoteResult, ...chartResults] = await Promise.allSettled([
+        cnbcBatchQuotes(8000),
+        ...chartSymbols.map(([, cnbcSym, isBtc]) => cnbcChartRows(cnbcSym, isBtc, '3M', 7000)),
+      ]);
+      quotesBy = quoteResult.status === 'fulfilled' ? quoteResult.value : {};
+      chartSymbols.forEach(([key], idx) => {
+        const r = chartResults[idx];
+        if (r.status === 'fulfilled') chartByKey[key] = r.value;
+      });
+    }
 
     const macro = [];
     const seriesBy = {};
     const failed = [];
     const altSymbols = [];
-
-    // Resolve each symbol: CNBC primary, TradingView secondary fallback
     const tvFallbackNeeded = [];
+
     for (const [symbol, name, unit] of SYMS) {
       const cnbcSym = CNBC_MAP[symbol];
-      const rawRows = chartByKey[symbol];
-      if (rawRows) {
-        const {rows, asOf} = overlayCnbcQuote(rawRows, quotesBy[cnbcSym], symbol === 'BTC-USD');
+      const q = quotesBy[cnbcSym];
+      const oldItem = oldBy[symbol];
+      let baseRows = chartByKey[symbol] || null;
+
+      if (!baseRows && fastPath && q && oldItem && Array.isArray(oldItem.spark) && Array.isArray(oldItem.sparkDates) &&
+          oldItem.spark.length === oldItem.sparkDates.length && oldItem.spark.length >= 2) {
+        baseRows = oldItem.sparkDates.map((d, idx) => [d, Number(oldItem.spark[idx])]);
+      }
+
+      if (baseRows) {
+        const fallbackAsOf = (fastPath && oldItem && oldItem.asOf) ? oldItem.asOf : null;
+        const {rows, asOf} = overlayCnbcQuote(baseRows, q, symbol === 'BTC-USD', fallbackAsOf);
         seriesBy[symbol] = rows;
         const closes = rows.map(r => r[1]);
         const dates = rows.map(r => r[0]);
@@ -549,7 +601,8 @@ async function liveUpdate() {
     }
 
     if (tvFallbackNeeded.length) {
-      const tvResults = await Promise.allSettled(tvFallbackNeeded.map(([sym]) => tvPoint(sym)));
+      btn.textContent = '备援源抓取中…';
+      const tvResults = await Promise.allSettled(tvFallbackNeeded.map(([sym]) => tvPoint(sym, 4000)));
       tvFallbackNeeded.forEach(([symbol, name, unit], idx) => {
         const pos = SYMS.findIndex(([s]) => s === symbol);
         const r = tvResults[idx];
@@ -590,7 +643,7 @@ async function liveUpdate() {
     if (!finalMacro.length) throw new Error('全部实时抓取失败');
     const {signals, summary} = computeSignals(finalMacro);
 
-    // Build Liquidity Quadrant from CNBC .DXY + US2Y + US10Y (preserving official Treasury closes when overlapping)
+    // Build / refresh Liquidity Quadrant
     let liquidity = old.liquidity || null;
     let liqStale = !!old.liquidityStale;
     let liquidityWarnings = Array.isArray(old.liquidityWarnings) ? old.liquidityWarnings.slice() : [];
@@ -599,7 +652,7 @@ async function liveUpdate() {
       let us2yRows = chartByKey['US2Y']
         ? overlayCnbcQuote(chartByKey['US2Y'], quotesBy['US2Y'], false).rows
         : null;
-      let us10yRows = seriesBy['^TNX'] || null;
+      let us10yRows = (!fastPath && seriesBy['^TNX']) ? seriesBy['^TNX'] : null;
 
       const yields = {};
       const treasuryDates = new Set();
@@ -618,33 +671,57 @@ async function liveUpdate() {
 
       const oldYieldsSrc = old.liquidity && old.liquidity.sources && old.liquidity.sources.yields || '';
       const oldIsTreasury = /treasury|财政部/i.test(oldYieldsSrc);
-      if (oldIsTreasury && old.liquidity && Array.isArray(old.liquidity.series)) {
+      if (old.liquidity && Array.isArray(old.liquidity.series)) {
         old.liquidity.series.forEach(r => {
           if (r && r.date && r.y2 != null && r.y10 != null && !isWeekendDate(r.date)) {
-            yields[r.date] = [Number(r.y2), Number(r.y10)];
-            treasuryDates.add(r.date);
+            if (oldIsTreasury || !yields[r.date]) {
+              yields[r.date] = [Number(r.y2), Number(r.y10)];
+            }
+            if (oldIsTreasury) treasuryDates.add(r.date);
           }
         });
       }
 
-      let dxyRows = seriesBy['DX-Y.NYB'];
-      let dxySource = 'CNBC .DXY（浏览器实时）';
-      if (!dxyRows || dxyRows.length < 21) {
-        // Fallback: seed DXY history from previous liquidity series + latest DXY macro price
-        const seeded = {};
-        if (old.liquidity && Array.isArray(old.liquidity.series)) {
-          old.liquidity.series.forEach(r => {
-            if (r && r.date && r.dxy != null) seeded[r.date] = Number(r.dxy);
-          });
+      // Fast path intraday yield extension: if live US2Y + US10Y quotes are for a strictly newer
+      // active weekday than the stored Treasury close, append the intraday pair cleanly.
+      const q2 = quotesBy['US2Y'], q10 = quotesBy['US10Y'];
+      if (fastPath && q2 && q10 && old.liquidity && old.liquidity.asOfDate) {
+        const y2Live = parseNum(q2.last), y10Live = parseNum(q10.last);
+        const t2 = parseCnbcTime(q2.last_time, false), t10 = parseCnbcTime(q10.last_time, false);
+        const q2Unch = String(q2.change ?? '').trim().toUpperCase() === 'UNCH';
+        const q10Unch = String(q10.change ?? '').trim().toUpperCase() === 'UNCH';
+        if (Number.isFinite(y2Live) && Number.isFinite(y10Live) &&
+            t2.date && t2.date === t10.date &&
+            t2.date > old.liquidity.asOfDate && !isWeekendDate(t2.date) &&
+            !(q2Unch && q10Unch)) {
+          yields[t2.date] = [y2Live, y10Live];
+          hasCnbcYields = true;
         }
+      }
+
+      // Combine stored liquidity DXY series + refreshed DXY rows so full 32-day history stays intact
+      const dxyMap = {};
+      if (old.liquidity && Array.isArray(old.liquidity.series)) {
+        old.liquidity.series.forEach(r => {
+          if (r && r.date && r.dxy != null && !isWeekendDate(r.date)) dxyMap[r.date] = Number(r.dxy);
+        });
+      }
+      if (Array.isArray(seriesBy['DX-Y.NYB'])) {
+        seriesBy['DX-Y.NYB'].forEach(([d, v]) => {
+          if (d && Number.isFinite(v) && !isWeekendDate(d)) dxyMap[d] = v;
+        });
+      } else {
         const dxyMacro = finalMacro.find(m => m.symbol === 'DX-Y.NYB');
         if (dxyMacro && !dxyMacro.stale) {
           const dDate = isDateOnly(dxyMacro.asOf) ? dxyMacro.asOf : nyDateStr(new Date(asOfMs(dxyMacro.asOf)));
-          if (dDate && !isWeekendDate(dDate)) seeded[dDate] = dxyMacro.price;
-          dxySource = '历史缓存 + ' + dxyMacro.source;
+          if (dDate && !isWeekendDate(dDate)) dxyMap[dDate] = dxyMacro.price;
         }
-        dxyRows = Object.entries(seeded).sort((a, b) => a[0] < b[0] ? -1 : 1);
       }
+      const dxyRows = Object.entries(dxyMap).sort((a, b) => a[0] < b[0] ? -1 : 1);
+      const dxyMacro = finalMacro.find(m => m.symbol === 'DX-Y.NYB');
+      const dxySource = (dxyMacro && !dxyMacro.stale)
+        ? (fastPath ? 'DX-Y.NYB close + CNBC 实时报价' : 'CNBC .DXY（浏览器实时）')
+        : (old.liquidity && old.liquidity.sources && old.liquidity.sources.dxy || '历史缓存');
 
       const tnxEntry = finalMacro.find(m => m.symbol === '^TNX');
       const yieldsSource = hasCnbcYields && treasuryDates.size
@@ -657,7 +734,7 @@ async function liveUpdate() {
         });
         if (built) {
           liquidity = built;
-          liqStale = !hasCnbcYields;
+          liqStale = fastPath ? (!Object.keys(quotesBy).length && !hasCnbcYields) : !hasCnbcYields;
           liquidityWarnings = built.warnings || [];
         } else {
           liqStale = true;
@@ -706,7 +783,8 @@ async function liveUpdate() {
 
     const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
     const okCount = SYMS.length - failed.length;
-    note.textContent += ` · 浏览器实时更新完成（耗时 ${elapsed}s，${okCount}/${SYMS.length} 项成功` +
+    const modeLabel = fastPath && Object.keys(quotesBy).length ? '极速单请求' : '完整重建';
+    note.textContent += ` · 浏览器实时更新完成（${modeLabel}，耗时 ${elapsed}s，${okCount}/${SYMS.length} 项成功` +
       (failed.length ? `，失败项保留旧值：${failed.join('、')}` : '') +
       '）。此实时结果仅更新本页显示，未存档到 GitHub；长期存档由每日 Actions 与「触发 Actions 更新」完成。';
   } catch (e) {
