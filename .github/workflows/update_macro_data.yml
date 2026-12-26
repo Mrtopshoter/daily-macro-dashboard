@@ -3,13 +3,15 @@ name: Update macro data
 on:
   push:
     branches: ["main"]
+    paths-ignore:
+      - "data/latest_macro_data.json"
   workflow_dispatch:
   schedule:
-    # 23:30 UTC = 07:30 Beijing time next day
-    - cron: "30 23 * * *"
+    # 00:17 UTC = 08:17 Beijing time (avoids :00/:30 rush and runs after ~18:00 ET / 23:00 UTC Treasury publication)
+    - cron: "17 0 * * *"
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -26,15 +28,31 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+
       - name: Fetch latest macro data
+        run: python3 update_data.py
+
+      - name: Persist updated snapshot to main
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
-          python3 update_data.py || echo "Warning: live fetch hit a transient error; falling back to the latest committed snapshot."
+          if git status --porcelain data/latest_macro_data.json | grep -q .; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/latest_macro_data.json
+            git commit -m "chore(data): update macro snapshot $(date -u +%F) [skip ci]"
+            git pull --rebase -X theirs origin main
+            git push origin HEAD:main
+          fi
 
       - name: Assemble static site bundle
         run: |

@@ -13,24 +13,25 @@
   .wrap { max-width: 1080px; margin: 0 auto; padding: 16px 14px 40px; }
   h1 { font-size: 16px; font-weight: 700; margin: 4px 0 10px; }
   h2 { font-size: 14px; font-weight: 700; margin: 22px 0 10px; display: flex;
-       justify-content: space-between; align-items: baseline; }
+       justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px; }
   h2 .note { font-weight: 400; color: #888; font-size: 13px; }
   .topbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
   .sub { color: #888; font-size: 13px; }
   button.act, a.act { font-size: 13px; padding: 7px 14px; border-radius: 8px; border: 1px solid #d8dce1;
     background: #fff; color: #1a1a2e; cursor: pointer; text-decoration: none; display: inline-block; }
   button.act:disabled { color: #aaa; cursor: default; }
-  .btns { display: flex; gap: 8px; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
   .card { background: #fff; border: 1px solid #e6e8eb; border-radius: 12px; padding: 12px 14px; }
   .card .head { display: flex; justify-content: space-between; align-items: baseline; }
   .card .name { font-size: 13px; font-weight: 600; }
   .card .sym { color: #999; font-size: 13px; }
-  .card .price { font-size: 13px; font-weight: 800; margin: 4px 0 2px; }
-  .card .price .chg { font-weight: 600; margin-left: 8px; }
-  .up { color: #c0392b; } .down { color: #1e8449; } .flat { color: #666; }
-  .spark { height: 52px; margin-top: 4px; }
-  .src { color: #999; font-size: 13px; margin-top: 6px; }
+  .card .price { font-size: 15px; font-weight: 800; margin: 5px 0 3px; }
+  .card .price .unit { font-size: 12px; font-weight: 600; color: #666; margin-left: 2px; }
+  .card .price .chg { font-size: 13px; font-weight: 600; margin-left: 8px; display: inline; }
+  .spark { height: 52px; margin-top: 4px; position: relative; }
+  .spark canvas, .chartwrap canvas { width: 100%; height: 100%; display: block; }
+  .src { color: #999; font-size: 12px; margin-top: 6px; line-height: 1.5; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { background: #fff; border: 1px solid #e6e8eb; border-radius: 999px; padding: 6px 12px; font-size: 13px; }
   table { width: 100%; border-collapse: collapse; background: #fff; font-size: 13px; }
@@ -38,13 +39,20 @@
   tr.hl td { background: #fdf3e3; font-weight: 600; }
   .chartbox { background: #fff; border: 1px solid #e6e8eb; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
   .chartbox .ttl { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
-  .chartwrap { height: 180px; }
+  .chartwrap { height: 180px; position: relative; }
   .banner { background: #fff; border: 1px solid #e6e8eb; border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.8; }
   .banner .q { font-weight: 800; }
   .foot { color: #999; font-size: 13px; margin-top: 24px; line-height: 1.7; }
   .chg { display: flex; gap: 10px; flex-wrap: wrap; color: #555; }
+  .up, .chg.up { color: #c0392b; }
+  .down, .chg.down { color: #1e8449; }
+  .flat, .chg.flat { color: #666; }
+  .chgitem[title] { cursor: help; border-bottom: 1px dotted #ccc; }
   .liqcards { margin-top: 10px; }
   .liqcards .card .price { font-weight: 800; }
+  .liqcharts { margin-top: 10px; }
+  .warnbox { display: none; background: #fdf3e3; border: 1px solid #e8c98a; color: #7a4d00;
+             border-radius: 10px; padding: 9px 12px; margin-top: 10px; line-height: 1.6; }
 </style>
 </head>
 <body>
@@ -53,8 +61,8 @@
   <div class="topbar">
     <div class="sub" id="fetched">加载中…</div>
   </div>
-  <div id="staleWarn" style="display:none; background:#fdf3e3; border:1px solid #e8c98a; color:#7a4d00; border-radius:10px; padding:9px 12px; margin-top:10px;"></div>
-  <div class="topbar" style="margin-top:2px">
+  <div id="staleWarn" class="warnbox"></div>
+  <div class="topbar" style="margin-top:6px">
     <div></div>
     <div class="btns">
       <button class="act" id="btnLive">实时更新</button>
@@ -77,32 +85,137 @@
 </div>
 
 <script>
-Chart.defaults.font.size = 13;
+if (typeof Chart !== 'undefined') Chart.defaults.font.size = 13;
+
 const DEC = {'^GSPC':2, 'DX-Y.NYB':3, 'BTC-USD':2, 'CL=F':3, 'GC=F':2, '^TNX':3, '^VIX':3, 'HYG':3};
-const fmt = (v, d=2) => v == null ? '—' : Number(v).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
-const sgn = (v, d=2) => (v >= 0 ? '+' : '') + fmt(v, d);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[c]));
+const fmt = (v, d=2) => (v == null || !Number.isFinite(Number(v)))
+  ? '—' : Number(v).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
+const sgn = (v, d=2) => (v == null || !Number.isFinite(Number(v)))
+  ? '—' : (Number(v) >= 0 ? '+' : '') + fmt(v, d);
 const cls = v => v > 0 ? 'up' : (v < 0 ? 'down' : 'flat');
+
 const QUAD = {
   1: {name: '紧缩杀估值', desc: 'DXY 强 + 利差弱（2Y 涨更快）= 最差：高估值科技 / 加密 / 黄金 / 新兴市场承压，短债与美元现金抗跌'},
   2: {name: '结构分化', desc: 'DXY 强 + 利差强（10Y 涨更快）：本土价值 / 金融相对抗跌，TLT 受创'},
   3: {name: '流动性释放', desc: 'DXY 弱 + 利差强（2Y 跌更快）= 最好：流动性释放初期，利率敏感资产先反弹'},
   4: {name: '衰退避险', desc: 'DXY 弱 + 利差弱（10Y 跌更快）：衰退避险，TLT 最好，防信用利差扩大'},
 };
-const dirWord = (dir, bp) => dir === 'up' ? (bp ? '走强 ↑' : '走强 ↑') : (dir === 'down' ? '走弱 ↓' : '横盘 →');
-let charts = [];
+const dirWord = dir => dir === 'up' ? '走强 ↑' : (dir === 'down' ? '走弱 ↓' : '横盘 →');
 
-function bjTime(iso) {
-  const d = new Date(iso);
-  return d.toLocaleString('zh-CN', {timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false});
+const SYMS = [
+  ['^GSPC','标普500指数',''],
+  ['DX-Y.NYB','美元指数 (DXY)',''],
+  ['BTC-USD','比特币现货','USD'],
+  ['CL=F','WTI 原油期货','USD'],
+  ['GC=F','黄金期货','USD'],
+  ['^TNX','10年美债收益率','%'],
+  ['^VIX','VIX 波动率指数',''],
+  ['HYG','高收益债 ETF (HYG)','USD'],
+];
+
+const CNBC_MAP = {
+  '^GSPC': '.SPX',
+  'DX-Y.NYB': '.DXY',
+  'BTC-USD': 'BTC=',
+  'CL=F': '@CL.1',
+  'GC=F': '@GC.1',
+  '^TNX': 'US10Y',
+  '^VIX': '.VIX',
+  'HYG': 'HYG',
+};
+const CNBC_QUOTE_SYMS = ['.SPX', '.DXY', 'BTC=', '@CL.1', '@GC.1', 'US10Y', 'US2Y', '.VIX', 'HYG'];
+
+const TV_MAP = {
+  '^GSPC':'SP:SPX', 'DX-Y.NYB':'TVC:DXY', 'BTC-USD':'COINBASE:BTCUSD',
+  'CL=F':'NYMEX:CL1!', 'GC=F':'COMEX:GC1!', '^TNX':'TVC:US10Y', '^VIX':'TVC:VIX', 'HYG':'AMEX:HYG',
+};
+
+let charts = [];
+let lastData = null;
+
+function isDateOnly(s) {
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.trim());
 }
 
-let lastData = null;
+function asOfMs(s) {
+  if (!s) return NaN;
+  const t = String(s).trim();
+  if (isDateOnly(t)) return Date.parse(t + 'T21:00:00Z');
+  return Date.parse(t.replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+}
+
+function bjTime(iso) {
+  if (!iso) return '—';
+  const s = String(iso).trim();
+  if (isDateOnly(s)) return s;
+  const d = new Date(s.replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+  if (isNaN(d.getTime())) return s;
+  return d.toLocaleString('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
+  });
+}
+
+function fmtCardTime(iso) {
+  if (!iso) return '—';
+  const s = String(iso).trim();
+  if (isDateOnly(s)) return s + '（美东收盘）';
+  return bjTime(s) + '（北京）';
+}
+
+function nyDateStr(date = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(date);
+}
+
+function nyWeekday(date = new Date()) {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York', weekday: 'short'
+  }).format(date);
+}
+
+function isWeekendDate(dateStr) {
+  const day = new Date(dateStr + 'T12:00:00Z').getUTCDay();
+  return day === 0 || day === 6;
+}
+
+function lastTradingDateNy(date = new Date()) {
+  let d = new Date(nyDateStr(date) + 'T12:00:00Z');
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) {
+    d = new Date(d.getTime() - 86400000);
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+function parseNum(v) {
+  if (v == null) return NaN;
+  const n = parseFloat(String(v).replace(/[,%\s]/g, ''));
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function parseCnbcTime(raw, isBtc = false) {
+  if (!raw) return {date: null, iso: null};
+  const s = String(raw).trim();
+  if (isDateOnly(s)) return {date: s, iso: s};
+  const norm = s.replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
+  const dt = new Date(norm);
+  if (!isNaN(dt.getTime())) {
+    const date = isBtc ? dt.toISOString().slice(0, 10) : nyDateStr(dt);
+    return {date, iso: dt.toISOString()};
+  }
+  return {date: null, iso: null};
+}
 
 async function load() {
   const btn = document.getElementById('btnRefresh');
   btn.disabled = true; btn.textContent = '载入中…';
   try {
     const res = await fetch('data/latest_macro_data.json?t=' + Date.now());
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     lastData = data;
     render(data);
@@ -113,77 +226,142 @@ async function load() {
   }
 }
 
-const SYMS = [
-  ['^GSPC','标普500指数',''], ['DX-Y.NYB','美元指数 (DXY)',''], ['BTC-USD','比特币现货','USD'],
-  ['CL=F','WTI 原油期货','USD'], ['GC=F','黄金期货','USD'], ['^TNX','10年美债收益率','%'],
-  ['^VIX','VIX 波动率指数',''], ['HYG','高收益债 ETF (HYG)','USD'],
-];
-const normTnx = v => v > 20 ? v / 10 : v;
-
-async function yahooRows(symbol) {
-  const q = encodeURIComponent(symbol);
-  let lastErr = null;
-  for (const host of ['query2', 'query1']) {
-    try {
-      const res = await fetch(`https://${host}.finance.yahoo.com/v8/finance/chart/${q}?range=3mo&interval=1d&_=${Date.now()}`);
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const doc = await res.json();
-      const r = doc.chart.result[0];
-      const rows = [];
-      r.timestamp.forEach((t, i) => {
-        const c = r.indicators.quote[0].close[i];
-        if (c == null) return;
-        const d = new Date(t * 1000).toISOString().slice(0, 10);
-        rows.push([d, symbol === '^TNX' ? normTnx(c) : c]);
-      });
-      const dedup = {};
-      rows.forEach(([d, c]) => dedup[d] = c);
-      const sorted = Object.entries(dedup).sort((a, b) => a[0] < b[0] ? -1 : 1);
-      const asof = r.meta && r.meta.regularMarketTime
-        ? new Date(r.meta.regularMarketTime * 1000).toISOString()
-        : sorted[sorted.length - 1][0];
-      return {rows: sorted, asof};
-    } catch (e) { lastErr = e; }
+async function cnbcChartRows(cnbcSym, isBtc) {
+  const url = 'https://ts-api.cnbc.com/harmony/app/charts/3M.json?symbol=' + encodeURIComponent(cnbcSym);
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('CNBC chart HTTP ' + res.status);
+  const doc = await res.json();
+  const bars = (doc && doc.barData && Array.isArray(doc.barData.priceBars)) ? doc.barData.priceBars : [];
+  const dedup = {};
+  for (const bar of bars) {
+    const c = parseNum(bar.close);
+    if (!Number.isFinite(c)) continue;
+    let d = null;
+    if (bar.tradeTime && String(bar.tradeTime).length >= 8) {
+      const t = String(bar.tradeTime);
+      d = `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}`;
+    } else if (bar.tradeTimeinMills) {
+      d = new Date(Number(bar.tradeTimeinMills)).toISOString().slice(0, 10);
+    }
+    if (!d || !isDateOnly(d)) continue;
+    if (!isBtc && isWeekendDate(d)) continue;
+    dedup[d] = c;
   }
-  throw lastErr || new Error('yahoo failed');
+  const sorted = Object.entries(dedup).sort((a, b) => a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0));
+  if (sorted.length < 2) throw new Error('CNBC chart too few rows for ' + cnbcSym);
+  return sorted;
 }
 
-async function fredYields() {
-  // FRED has no CORS header, so route its public CSV through public CORS
-  // proxies, trying each in turn; if all fail the caller keeps the previous
-  // liquidity block and marks it stale.
-  const fred = 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS2,DGS10';
-  const urls = [
-    'https://api.codetabs.com/v1/proxy?quest=' + fred,
-    'https://api.allorigins.win/raw?url=' + encodeURIComponent(fred),
-    'https://corsproxy.io/?url=' + encodeURIComponent(fred),
-  ];
-  let text = null, lastErr = null;
-  for (const url of urls) {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      text = await res.text();
-      if (text && text.indexOf('DGS2') >= 0) break;
-      text = null;
-    } catch (e) { lastErr = e; }
-  }
-  if (!text) throw lastErr || new Error('FRED proxies failed');
-  const out = {};
-  text.trim().split('\n').slice(1).forEach(line => {
-    const p = line.split(',');
-    if (p.length >= 3) {
-      const y2 = parseFloat(p[1]), y10 = parseFloat(p[2]);
-      if (!isNaN(y2) && !isNaN(y10)) out[p[0].trim()] = [y2, y10];
+async function cnbcBatchQuotes() {
+  const url = 'https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=' +
+    encodeURIComponent(CNBC_QUOTE_SYMS.join('|')) +
+    '&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json';
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('CNBC quote HTTP ' + res.status);
+  const doc = await res.json();
+  const raw = doc && doc.FormattedQuoteResult && doc.FormattedQuoteResult.FormattedQuote;
+  const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+  const by = {};
+  list.forEach(q => { if (q && q.symbol) by[q.symbol] = q; });
+  return by;
+}
+
+function overlayCnbcQuote(rows, quote, isBtc) {
+  const merged = rows.map(r => [r[0], r[1]]);
+  const lastBar = merged[merged.length - 1];
+  const lastDate = lastBar[0];
+  let asOf = lastDate;
+  if (!quote) return {rows: merged, asOf};
+
+  const qPrice = parseNum(quote.last);
+  const qTime = parseCnbcTime(quote.last_time, isBtc);
+  const qDate = qTime.date;
+  const qChangeRaw = String(quote.change ?? '').trim().toUpperCase();
+  const prevDayClose = parseNum(quote.previous_day_closing);
+
+  if (!Number.isFinite(qPrice) || !qDate) return {rows: merged, asOf};
+
+  if (isBtc) {
+    if (qDate > lastDate) {
+      merged.push([qDate, qPrice]);
+      asOf = qTime.iso || qDate;
+    } else if (qDate === lastDate) {
+      merged[merged.length - 1] = [qDate, qPrice];
+      asOf = qTime.iso || qDate;
     }
-  });
-  if (!Object.keys(out).length) throw new Error('FRED empty');
-  return out;
+  } else {
+    const isUnchSame = qChangeRaw === 'UNCH' &&
+      (!Number.isFinite(prevDayClose) || Math.abs(prevDayClose - qPrice) < 1e-9);
+    const sameSessionAsLastBar = merged.length >= 2 &&
+      Number.isFinite(prevDayClose) &&
+      Math.abs(prevDayClose - merged[merged.length - 2][1]) < 1e-6 &&
+      Math.abs(prevDayClose - lastBar[1]) >= 1e-6;
+    if (qDate > lastDate && !isWeekendDate(qDate) && !isUnchSame && !sameSessionAsLastBar) {
+      merged.push([qDate, qPrice]);
+      asOf = qTime.iso || qDate;
+    } else if (qDate === lastDate && qTime.iso) {
+      asOf = qTime.iso;
+    }
+  }
+  return {rows: merged, asOf};
+}
+
+async function tvPoint(symbol) {
+  const tv = TV_MAP[symbol];
+  const res = await fetch('https://scanner.tradingview.com/symbol?symbol=' +
+    encodeURIComponent(tv) + '&fields=close,change');
+  if (!res.ok) throw new Error('TV HTTP ' + res.status);
+  const d = await res.json();
+  if (d.close == null || !Number.isFinite(Number(d.close))) throw new Error('TV no close');
+  return d;
+}
+
+function mergeSparkDateAware(oldItem, price, symbol) {
+  const today = symbol === 'BTC-USD' ? new Date().toISOString().slice(0, 10) : lastTradingDateNy();
+  let spark = (oldItem && Array.isArray(oldItem.spark)) ? oldItem.spark.slice() : [];
+  let sparkDates = (oldItem && Array.isArray(oldItem.sparkDates) && oldItem.sparkDates.length === spark.length)
+    ? oldItem.sparkDates.slice() : null;
+
+  if (spark.length > 0 && sparkDates) {
+    const lastD = sparkDates[sparkDates.length - 1];
+    if (lastD >= today) {
+      spark[spark.length - 1] = price;
+    } else {
+      spark.push(price);
+      sparkDates.push(today);
+    }
+  } else if (spark.length > 0) {
+    let oldLastDate = null;
+    if (oldItem && oldItem.asOf) {
+      if (isDateOnly(oldItem.asOf)) {
+        oldLastDate = oldItem.asOf;
+      } else {
+        const dt = new Date(asOfMs(oldItem.asOf));
+        if (!isNaN(dt.getTime())) {
+          oldLastDate = symbol === 'BTC-USD' ? dt.toISOString().slice(0, 10) : nyDateStr(dt);
+        }
+      }
+    }
+    if (oldLastDate && oldLastDate >= today) {
+      spark[spark.length - 1] = price;
+    } else {
+      spark.push(price);
+    }
+  } else {
+    spark = [price];
+    sparkDates = [today];
+  }
+
+  spark = spark.slice(-31);
+  if (sparkDates) sparkDates = sparkDates.slice(-31);
+  return {spark, sparkDates};
 }
 
 function computeSignals(macro) {
-  const by = {}; macro.forEach(m => by[m.symbol] = m);
-  const spx = by['^GSPC'].changePct, hyg = by['HYG'].changePct, vix = by['^VIX'].price;
+  const by = {}; (macro || []).forEach(m => by[m.symbol] = m);
+  const spx = by['^GSPC'] ? Number(by['^GSPC'].changePct || 0) : 0;
+  const hyg = by['HYG'] ? Number(by['HYG'].changePct || 0) : 0;
+  const vix = by['^VIX'] ? Number(by['^VIX'].price || 0) : 0;
   const signals = [
     {key: 'equity', label: '股票 · 标普500', tone: spx > 0.1 ? 'up' : (spx < -0.1 ? 'down' : 'flat'),
      value: (spx >= 0 ? '+' : '') + spx.toFixed(2) + '%', verdict: spx > 0.1 ? '偏强' : (spx < -0.1 ? '偏弱' : '横盘')},
@@ -199,25 +377,54 @@ function computeSignals(macro) {
   return {signals, summary};
 }
 
-function buildLiquidity(dxyRows, yields, tnxEntry) {
-  const dxyBy = {}; dxyRows.forEach(([d, c]) => dxyBy[d] = c);
+function checkContinuity(series) {
+  let maxGapDays = 0;
+  const gaps = [];
+  for (let i = 1; i < series.length; i++) {
+    const prevMs = Date.parse(series[i - 1].date + 'T00:00:00Z');
+    const curMs = Date.parse(series[i].date + 'T00:00:00Z');
+    const days = Math.round((curMs - prevMs) / 86400000);
+    if (days > maxGapDays) maxGapDays = days;
+    if (days > 5) gaps.push({from: series[i - 1].date, to: series[i].date, days});
+  }
+  const ok = series.length >= 21 && maxGapDays <= 5;
+  return {ok, count: series.length, maxGapDays, gaps};
+}
+
+function buildLiquidity(dxyRows, yields, tnxEntry, opts = {}) {
+  const dxyBy = {};
+  (dxyRows || []).forEach(([d, c]) => { if (d && Number.isFinite(c)) dxyBy[d] = c; });
   const dxyDates = Object.keys(dxyBy).sort();
-  const rows = []; let last = null, di = 0;
-  Object.keys(yields).sort().forEach(d => {
-    while (di < dxyDates.length && dxyDates[di] <= d) { last = dxyBy[dxyDates[di]]; di++; }
-    if (last != null) {
+  const rows = [];
+  let last = null, lastDate = null, di = 0;
+  Object.keys(yields || {}).sort().forEach(d => {
+    while (di < dxyDates.length && dxyDates[di] <= d) {
+      lastDate = dxyDates[di];
+      last = dxyBy[lastDate];
+      di++;
+    }
+    if (last != null && lastDate != null) {
+      const gapDays = Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(lastDate + 'T00:00:00Z')) / 86400000);
+      if (gapDays > 3) return;
       const [y2, y10] = yields[d];
-      rows.push({date: d, dxy: last, y2, y10, spreadBp: Math.round((y10 - y2) * 100)});
+      if (Number.isFinite(y2) && Number.isFinite(y10)) {
+        rows.push({date: d, dxy: last, y2, y10, spreadBp: Math.round((y10 - y2) * 100)});
+      }
     }
   });
   const tail = rows.slice(-32);
   if (tail.length < 21) return null;
+
   const cur = tail[tail.length - 1];
   const chg = n => {
     const b = tail[tail.length - 1 - n];
-    return {baseDate: b.date, dxy: +(cur.dxy - b.dxy).toFixed(2),
-            y2Bp: Math.round((cur.y2 - b.y2) * 100), y10Bp: Math.round((cur.y10 - b.y10) * 100),
-            spreadBp: cur.spreadBp - b.spreadBp};
+    return {
+      baseDate: b.date,
+      dxy: +(cur.dxy - b.dxy).toFixed(2),
+      y2Bp: Math.round((cur.y2 - b.y2) * 100),
+      y10Bp: Math.round((cur.y10 - b.y10) * 100),
+      spreadBp: cur.spreadBp - b.spreadBp,
+    };
   };
   const ch = {d1: chg(1), d5: chg(5), d10: chg(10), d20: chg(20)};
   const dir = v => v > 0 ? 'up' : (v < 0 ? 'down' : 'flat');
@@ -225,88 +432,283 @@ function buildLiquidity(dxyRows, yields, tnxEntry) {
     : a === 'down' && b === 'up' ? 3 : a === 'down' && b === 'down' ? 4 : null;
   const q5 = quad(dir(ch.d5.dxy), dir(ch.d5.spreadBp));
   const q10 = quad(dir(ch.d10.dxy), dir(ch.d10.spreadBp));
+
+  const continuity = checkContinuity(tail);
+  const warnings = [];
+  if (!continuity.ok && continuity.maxGapDays > 5) {
+    const gapText = continuity.gaps.map(g => `${g.from}→${g.to}（${g.days}天）`).join('、');
+    warnings.push(`流动性序列存在超过 5 个自然日的日期断层（最大 ${continuity.maxGapDays} 天：${gapText}）`);
+  }
+
+  const treasuryDates = opts.treasuryDates || new Set();
+  const curIsOfficialTreasury = treasuryDates.has(cur.date);
+  const tnxPrice = tnxEntry ? tnxEntry.price : cur.y10;
+  const tnxSource = tnxEntry ? tnxEntry.source : 'CNBC（浏览器实时）';
+  const tnxAsOf = tnxEntry ? tnxEntry.asOf : cur.date;
+  const tnxIsTreasury = /财政部|treasury|dgs10/i.test(tnxSource);
+  const independent = curIsOfficialTreasury && !tnxIsTreasury;
+
+  const crossCheck = {
+    treasury10Y: cur.y10,
+    treasuryDate: cur.date,
+    market10Y: tnxPrice,
+    market10YSource: tnxSource,
+    market10YAsOf: tnxAsOf,
+    yahooTnx: tnxPrice,
+    yahooAsOf: tnxAsOf,
+    diffBp: +((tnxPrice - cur.y10) * 100).toFixed(1),
+    independent,
+    sameSource: !curIsOfficialTreasury ? 'cnbc' : null,
+  };
+
   return {
     asOfDate: cur.date,
     current: {dxy: cur.dxy, y2: cur.y2, y10: cur.y10, spreadBp: cur.spreadBp},
-    changes: ch, dxyDir5: dir(ch.d5.dxy), spreadDir5: dir(ch.d5.spreadBp),
-    quadrant5: q5, quadrant10: q10, divergent: q5 !== q10, series: tail,
-    crossCheck: {treasury10Y: cur.y10, treasuryDate: cur.date, yahooTnx: tnxEntry.price,
-                 yahooAsOf: tnxEntry.asOf, diffBp: +((tnxEntry.price - cur.y10) * 100).toFixed(1)},
-    sources: {dxy: 'Yahoo Finance (DX-Y.NYB close)', yields: 'FRED DGS2/DGS10 (official Federal Reserve series)'},
+    changes: ch,
+    dxyDir5: dir(ch.d5.dxy),
+    spreadDir5: dir(ch.d5.spreadBp),
+    quadrant5: q5,
+    quadrant10: q10,
+    divergent: q5 !== q10,
+    series: tail,
+    continuity,
+    warnings,
+    crossCheck,
+    sources: {
+      dxy: opts.dxySource || 'CNBC .DXY（浏览器实时）',
+      yields: opts.yieldsSource || (curIsOfficialTreasury
+        ? '美国财政部官方 Par Yield CSV'
+        : 'CNBC US2Y/US10Y（浏览器实时）'),
+    },
   };
-}
-
-const TV_MAP = {'^GSPC':'SP:SPX', 'DX-Y.NYB':'TVC:DXY', 'BTC-USD':'COINBASE:BTCUSD',
-  'CL=F':'NYMEX:CL1!', 'GC=F':'COMEX:GC1!', '^TNX':'TVC:US10Y', '^VIX':'TVC:VIX', 'HYG':'AMEX:HYG'};
-
-async function tvPoint(symbol) {
-  const tv = TV_MAP[symbol];
-  const res = await fetch('https://scanner.tradingview.com/symbol?symbol=' +
-    encodeURIComponent(tv) + '&fields=close,change');
-  if (!res.ok) throw new Error('TV HTTP ' + res.status);
-  const d = await res.json();
-  if (d.close == null) throw new Error('TV no close');
-  return d;
 }
 
 async function liveUpdate() {
   const btn = document.getElementById('btnLive');
   btn.disabled = true; btn.textContent = '实时抓取中…';
   const note = document.getElementById('fetched');
+  const t0 = performance.now();
   try {
-    const old = lastData || await (await fetch('data/latest_macro_data.json?t=' + Date.now())).json();
-    const oldBy = {}; (old.macro || []).forEach(m => oldBy[m.symbol] = m);
-    const macro = []; const seriesBy = {}; const failed = [];
-    for (const [symbol, name, unit] of SYMS) {
+    let old = lastData;
+    if (!old) {
       try {
-        // Primary: TradingView scanner — same instruments, CORS-enabled,
-        // and not rate-limited for datacenter/residential IPs alike.
-        const d = await tvPoint(symbol);
-        const price = d.close, chg = d.change || 0;
-        const prevClose = chg !== -100 ? price / (1 + chg / 100) : price;
-        let spark = oldBy[symbol] && oldBy[symbol].spark ? oldBy[symbol].spark.slice() : [];
-        spark = spark.length > 1 ? spark.slice(1).concat([price]) : [price];
-        macro.push({symbol, name, unit, price, prevClose, changeAbs: price - prevClose,
-          changePct: chg, asOf: new Date().toISOString(), spark: spark.slice(-31),
-          source: 'TradingView（浏览器实时）', stale: false});
-      } catch (e1) {
-        try {
-          const {rows, asof} = await yahooRows(symbol);
-          seriesBy[symbol] = rows;
-          const closes = rows.map(r => r[1]);
-          const price = closes[closes.length - 1];
-          const prevClose = closes.length > 1 ? closes[closes.length - 2] : price;
-          macro.push({symbol, name, unit, price, prevClose, changeAbs: price - prevClose,
-            changePct: prevClose ? (price - prevClose) / prevClose * 100 : 0,
-            asOf: asof, spark: closes.slice(-31), source: 'Yahoo Finance（浏览器实时）', stale: false});
-        } catch (e2) {
-          failed.push(symbol);
-          if (oldBy[symbol]) { const o = Object.assign({}, oldBy[symbol]); o.stale = true; macro.push(o); }
-        }
+        const res = await fetch('data/latest_macro_data.json?t=' + Date.now());
+        if (res.ok) old = await res.json();
+      } catch (_) {}
+    }
+    old = old || {};
+    const oldBy = {}; (old.macro || []).forEach(m => oldBy[m.symbol] = m);
+
+    // Zero-proxy parallel fetch: 8 macro charts + US2Y chart + 1 batch live quote call
+    const chartSymbols = SYMS.map(([sym]) => [sym, CNBC_MAP[sym], sym === 'BTC-USD']);
+    chartSymbols.push(['US2Y', 'US2Y', false]);
+
+    const [quoteResult, ...chartResults] = await Promise.allSettled([
+      cnbcBatchQuotes(),
+      ...chartSymbols.map(([, cnbcSym, isBtc]) => cnbcChartRows(cnbcSym, isBtc)),
+    ]);
+
+    const quotesBy = quoteResult.status === 'fulfilled' ? quoteResult.value : {};
+    const chartByKey = {};
+    chartSymbols.forEach(([key], idx) => {
+      const r = chartResults[idx];
+      if (r.status === 'fulfilled') chartByKey[key] = r.value;
+    });
+
+    const macro = [];
+    const seriesBy = {};
+    const failed = [];
+    const altSymbols = [];
+
+    // Resolve each symbol: CNBC primary, TradingView secondary fallback
+    const tvFallbackNeeded = [];
+    for (const [symbol, name, unit] of SYMS) {
+      const cnbcSym = CNBC_MAP[symbol];
+      const rawRows = chartByKey[symbol];
+      if (rawRows) {
+        const {rows, asOf} = overlayCnbcQuote(rawRows, quotesBy[cnbcSym], symbol === 'BTC-USD');
+        seriesBy[symbol] = rows;
+        const closes = rows.map(r => r[1]);
+        const dates = rows.map(r => r[0]);
+        const price = closes[closes.length - 1];
+        const prevClose = closes.length > 1 ? closes[closes.length - 2] : price;
+        macro.push({
+          symbol, name, unit, price, prevClose,
+          changeAbs: price - prevClose,
+          changePct: prevClose ? (price - prevClose) / prevClose * 100 : 0,
+          asOf, asOfIsApprox: false,
+          spark: closes.slice(-31),
+          sparkDates: dates.slice(-31),
+          source: 'CNBC（浏览器实时）',
+          stale: false,
+        });
+      } else {
+        tvFallbackNeeded.push([symbol, name, unit]);
+        macro.push(null);
       }
     }
-    if (!macro.length) throw new Error('全部实时抓取失败');
-    const {signals, summary} = computeSignals(macro);
-    let liquidity = old.liquidity || null, liqStale = !!old.liquidityStale;
+
+    if (tvFallbackNeeded.length) {
+      const tvResults = await Promise.allSettled(tvFallbackNeeded.map(([sym]) => tvPoint(sym)));
+      tvFallbackNeeded.forEach(([symbol, name, unit], idx) => {
+        const pos = SYMS.findIndex(([s]) => s === symbol);
+        const r = tvResults[idx];
+        if (r.status === 'fulfilled') {
+          const d = r.value;
+          let price = Number(d.close);
+          if (symbol === '^TNX' && price > 20) price /= 10;
+          const chg = Number(d.change || 0);
+          const prevClose = chg !== -100 ? price / (1 + chg / 100) : price;
+          const {spark, sparkDates} = mergeSparkDateAware(oldBy[symbol], price, symbol);
+          const tvAsOf = symbol === 'BTC-USD'
+            ? new Date().toISOString()
+            : (nyDateStr() === lastTradingDateNy() ? new Date().toISOString() : lastTradingDateNy() + 'T21:00:00+00:00');
+          const entry = {
+            symbol, name, unit, price, prevClose,
+            changeAbs: price - prevClose,
+            changePct: chg,
+            asOf: tvAsOf,
+            asOfIsApprox: true,
+            spark,
+            source: 'TradingView（浏览器实时）',
+            stale: false,
+          };
+          if (sparkDates) entry.sparkDates = sparkDates;
+          macro[pos] = entry;
+          altSymbols.push(symbol);
+        } else {
+          failed.push(symbol);
+          if (oldBy[symbol]) {
+            const o = Object.assign({}, oldBy[symbol], {stale: true});
+            macro[pos] = o;
+          }
+        }
+      });
+    }
+
+    const finalMacro = macro.filter(Boolean);
+    if (!finalMacro.length) throw new Error('全部实时抓取失败');
+    const {signals, summary} = computeSignals(finalMacro);
+
+    // Build Liquidity Quadrant from CNBC .DXY + US2Y + US10Y (preserving official Treasury closes when overlapping)
+    let liquidity = old.liquidity || null;
+    let liqStale = !!old.liquidityStale;
+    let liquidityWarnings = Array.isArray(old.liquidityWarnings) ? old.liquidityWarnings.slice() : [];
+
     try {
-      const yields = await fredYields();
-      const tnx = macro.find(m => m.symbol === '^TNX');
-      const built = buildLiquidity(seriesBy['DX-Y.NYB'] || [], yields, tnx);
-      if (built) { liquidity = built; liqStale = false; }
-      else liqStale = true;
-    } catch (e) { liqStale = true; }
+      let us2yRows = chartByKey['US2Y']
+        ? overlayCnbcQuote(chartByKey['US2Y'], quotesBy['US2Y'], false).rows
+        : null;
+      let us10yRows = seriesBy['^TNX'] || null;
+
+      const yields = {};
+      const treasuryDates = new Set();
+      let hasCnbcYields = false;
+
+      if (us2yRows && us10yRows) {
+        const y2By = {}; us2yRows.forEach(([d, v]) => y2By[d] = v);
+        const y10By = {}; us10yRows.forEach(([d, v]) => y10By[d] = v);
+        Object.keys(y2By).forEach(d => {
+          if (y10By[d] != null) {
+            yields[d] = [y2By[d], y10By[d]];
+            hasCnbcYields = true;
+          }
+        });
+      }
+
+      const oldYieldsSrc = old.liquidity && old.liquidity.sources && old.liquidity.sources.yields || '';
+      const oldIsTreasury = /treasury|财政部/i.test(oldYieldsSrc);
+      if (oldIsTreasury && old.liquidity && Array.isArray(old.liquidity.series)) {
+        old.liquidity.series.forEach(r => {
+          if (r && r.date && r.y2 != null && r.y10 != null && !isWeekendDate(r.date)) {
+            yields[r.date] = [Number(r.y2), Number(r.y10)];
+            treasuryDates.add(r.date);
+          }
+        });
+      }
+
+      let dxyRows = seriesBy['DX-Y.NYB'];
+      let dxySource = 'CNBC .DXY（浏览器实时）';
+      if (!dxyRows || dxyRows.length < 21) {
+        // Fallback: seed DXY history from previous liquidity series + latest DXY macro price
+        const seeded = {};
+        if (old.liquidity && Array.isArray(old.liquidity.series)) {
+          old.liquidity.series.forEach(r => {
+            if (r && r.date && r.dxy != null) seeded[r.date] = Number(r.dxy);
+          });
+        }
+        const dxyMacro = finalMacro.find(m => m.symbol === 'DX-Y.NYB');
+        if (dxyMacro && !dxyMacro.stale) {
+          const dDate = isDateOnly(dxyMacro.asOf) ? dxyMacro.asOf : nyDateStr(new Date(asOfMs(dxyMacro.asOf)));
+          if (dDate && !isWeekendDate(dDate)) seeded[dDate] = dxyMacro.price;
+          dxySource = '历史缓存 + ' + dxyMacro.source;
+        }
+        dxyRows = Object.entries(seeded).sort((a, b) => a[0] < b[0] ? -1 : 1);
+      }
+
+      const tnxEntry = finalMacro.find(m => m.symbol === '^TNX');
+      const yieldsSource = hasCnbcYields && treasuryDates.size
+        ? '美国财政部官方 Par Yield + CNBC US2Y/US10Y（浏览器实时）'
+        : (hasCnbcYields ? 'CNBC US2Y/US10Y（浏览器实时）' : oldYieldsSrc);
+
+      if (Object.keys(yields).length >= 21 && dxyRows.length >= 21) {
+        const built = buildLiquidity(dxyRows, yields, tnxEntry, {
+          treasuryDates, dxySource, yieldsSource
+        });
+        if (built) {
+          liquidity = built;
+          liqStale = !hasCnbcYields;
+          liquidityWarnings = built.warnings || [];
+        } else {
+          liqStale = true;
+        }
+      } else {
+        liqStale = true;
+      }
+    } catch (_) {
+      liqStale = true;
+    }
+
+    // Compute real dataAsOf and marketAsOfDate
+    const nonApproxAsofs = finalMacro.filter(m => m.asOf && !m.asOfIsApprox).map(m => m.asOf);
+    const allAsofs = finalMacro.filter(m => m.asOf).map(m => m.asOf);
+    const asofPool = nonApproxAsofs.length ? nonApproxAsofs : allAsofs;
+    const dataAsOf = asofPool.length
+      ? asofPool.slice().sort((a, b) => asOfMs(a) - asOfMs(b)).slice(-1)[0]
+      : null;
+
+    const nonBtcDates = finalMacro
+      .filter(m => m.symbol !== 'BTC-USD' && m.asOf && !m.asOfIsApprox)
+      .map(m => isDateOnly(m.asOf) ? m.asOf : nyDateStr(new Date(asOfMs(m.asOf))))
+      .filter(Boolean);
+    if (liquidity && liquidity.asOfDate) nonBtcDates.push(liquidity.asOfDate);
+    const marketAsOfDate = nonBtcDates.length
+      ? nonBtcDates.sort().slice(-1)[0]
+      : (dataAsOf ? String(dataAsOf).slice(0, 10) : null);
+
     const data = {
+      schemaVersion: 2,
       fetchedAt: new Date().toISOString(),
-      dataAsOf: macro.map(m => m.asOf).sort().slice(-1)[0] || null,
-      degraded: failed.length > 0 || liqStale,
-      staleSymbols: failed, altSymbols: [], liquidityStale: liqStale,
-      macro, signals, signalSummary: summary, liquidity,
+      dataAsOf,
+      marketAsOfDate,
+      degraded: failed.length > 0 || liqStale || liquidityWarnings.length > 0,
+      staleSymbols: failed,
+      altSymbols,
+      liquidityStale: liqStale,
+      liquidityWarnings,
+      macro: finalMacro,
+      signals,
+      signalSummary: summary,
+      liquidity,
     };
     lastData = data;
     render(data);
-    note.textContent += ' · 已用浏览器实时抓取更新（' + (SYMS.length - failed.length) + '/' + SYMS.length + ' 项成功' +
-      (failed.length ? '，失败项保留旧值：' + failed.join('、') : '') +
-      '）。此实时结果只更新本页显示，未存档到 GitHub；长期存档仍由每日 Actions 与「触发 Actions 更新」完成。';
+
+    const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+    const okCount = SYMS.length - failed.length;
+    note.textContent += ` · 浏览器实时更新完成（耗时 ${elapsed}s，${okCount}/${SYMS.length} 项成功` +
+      (failed.length ? `，失败项保留旧值：${failed.join('、')}` : '') +
+      '）。此实时结果仅更新本页显示，未存档到 GitHub；长期存档由每日 Actions 与「触发 Actions 更新」完成。';
   } catch (e) {
     note.textContent = '实时抓取失败：' + e + '。已部署数据未受影响，可点「触发 Actions 更新（存档）」到 GitHub 跑一次新抓取。';
   } finally {
@@ -314,109 +716,385 @@ async function liveUpdate() {
   }
 }
 
+function renderCrossCheck(L, macro) {
+  const cc = L && L.crossCheck;
+  if (!cc) return '';
+  const tnxMacro = (macro || []).find(m => m.symbol === '^TNX');
+  const marketSrc = cc.market10YSource || (tnxMacro && tnxMacro.source) || 'Yahoo Finance';
+  const marketVal = cc.market10Y != null ? cc.market10Y : cc.yahooTnx;
+  const isIndependent = typeof cc.independent === 'boolean'
+    ? cc.independent
+    : !(/财政部|treasury|dgs10/i.test(marketSrc));
+
+  if (cc.sameSource === 'cnbc') {
+    return `<div class="sub" style="margin-top:8px">交叉核验：浏览器实时模式下 10Y 收益率与利差均来自 CNBC（${fmt(cc.treasury10Y, 3)}%，${esc(cc.treasuryDate)}），暂未与美国财政部官方收盘比对。</div>`;
+  }
+  if (!isIndependent) {
+    return `<div class="sub" style="margin-top:8px">交叉核验：10Y 当前回退至财政部数据源，暂未与独立市场行情比对（财政部 10Y ${fmt(cc.treasury10Y)}%，${esc(cc.treasuryDate)}）。</div>`;
+  }
+  return `<div class="sub" style="margin-top:8px">交叉核验：财政部 10Y ${fmt(cc.treasury10Y)}%（${esc(cc.treasuryDate)}） vs 市场 10Y（${esc(marketSrc)}） ${fmt(marketVal, 3)}%，差值 ${sgn(cc.diffBp, 1)}bp</div>`;
+}
+
+function drawFallbackSpark(canvas, values, rgb) {
+  if (!canvas || typeof canvas.getContext !== 'function') return;
+  const nums = values.map(Number).filter(Number.isFinite);
+  if (!nums.length) return;
+  const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : {width: 220, height: 52};
+  const w = Math.max(120, Math.round(rect.width || 220));
+  const h = Math.max(40, Math.round(rect.height || 52));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.scale(dpr, dpr);
+  const pad = 4;
+  const lo = Math.min(...nums), hi = Math.max(...nums);
+  const span = (hi - lo) || 1;
+  const xAt = i => nums.length === 1 ? w / 2 : pad + (i / (nums.length - 1)) * (w - pad * 2);
+  const yAt = v => pad + (1 - (v - lo) / span) * (h - pad * 2);
+  ctx.beginPath();
+  nums.forEach((v, i) => {
+    const x = xAt(i), y = yAt(v);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = `rgb(${rgb})`;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  if (nums.length > 1) {
+    ctx.lineTo(xAt(nums.length - 1), h - pad);
+    ctx.lineTo(xAt(0), h - pad);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(${rgb},0.12)`;
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.arc(xAt(0), yAt(nums[0]), 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = `rgb(${rgb})`;
+    ctx.fill();
+  }
+}
+
+function drawFallbackChart(canvas, labels, datasets, dec) {
+  if (!canvas || typeof canvas.getContext !== 'function') return;
+  const allVals = [];
+  datasets.forEach(ds => (ds.data || []).forEach(v => { if (Number.isFinite(Number(v))) allVals.push(Number(v)); }));
+  if (!allVals.length) return;
+  const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : {width: 680, height: 180};
+  const w = Math.max(260, Math.round(rect.width || 680));
+  const h = Math.max(140, Math.round(rect.height || 180));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.scale(dpr, dpr);
+
+  const pL = 46, pR = 14, pT = 22, pB = 24;
+  const pw = w - pL - pR, ph = h - pT - pB;
+  let lo = Math.min(...allVals), hi = Math.max(...allVals);
+  if (hi === lo) { lo -= 1; hi += 1; }
+  const margin = (hi - lo) * 0.08;
+  lo -= margin; hi += margin;
+
+  const n = Math.max(1, labels.length);
+  const xAt = i => n === 1 ? pL + pw / 2 : pL + (i / (n - 1)) * pw;
+  const yAt = v => pT + (1 - (v - lo) / (hi - lo)) * ph;
+
+  ctx.font = '11px -apple-system, "PingFang SC", sans-serif';
+  // Horizontal grid + Y ticks
+  const ySteps = 4;
+  ctx.strokeStyle = '#eef0f3';
+  ctx.fillStyle = '#888';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for (let s = 0; s <= ySteps; s++) {
+    const val = lo + (hi - lo) * (s / ySteps);
+    const y = yAt(val);
+    ctx.beginPath(); ctx.moveTo(pL, y); ctx.lineTo(w - pR, y); ctx.stroke();
+    ctx.fillText(val.toFixed(dec), pL - 6, y);
+  }
+  // X ticks (up to 7 evenly spaced)
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  const xCount = Math.min(7, n);
+  for (let k = 0; k < xCount; k++) {
+    const idx = xCount === 1 ? 0 : Math.round(k * (n - 1) / (xCount - 1));
+    ctx.fillText(labels[idx] || '', xAt(idx), h - pB + 6);
+  }
+  // Legend
+  let lx = pL;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  datasets.forEach(ds => {
+    ctx.fillStyle = ds.borderColor || '#2471a3';
+    ctx.fillRect(lx, 7, 12, 3);
+    ctx.fillStyle = '#555';
+    ctx.fillText(ds.label || '', lx + 16, 9);
+    lx += 16 + ctx.measureText(ds.label || '').width + 14;
+  });
+  // Lines
+  datasets.forEach(ds => {
+    ctx.beginPath();
+    let started = false;
+    (ds.data || []).forEach((v, i) => {
+      const num = Number(v);
+      if (!Number.isFinite(num)) return;
+      const x = xAt(i), y = yAt(num);
+      if (!started) { ctx.moveTo(x, y); started = true; } else { ctx.lineTo(x, y); }
+    });
+    ctx.strokeStyle = ds.borderColor || '#2471a3';
+    ctx.lineWidth = ds.borderWidth || 1.7;
+    ctx.stroke();
+  });
+}
+
 function render(data) {
   charts.forEach(c => c.destroy()); charts = [];
+
+  // Header & Timestamps
+  const fetchedStr = data.fetchedAt ? bjTime(data.fetchedAt) : '—';
+  let marketStr = '—';
+  if (data.marketAsOfDate && data.dataAsOf) {
+    const asOfDatePart = isDateOnly(data.dataAsOf) ? data.dataAsOf : nyDateStr(new Date(asOfMs(data.dataAsOf)));
+    if (asOfDatePart === data.marketAsOfDate && isDateOnly(data.dataAsOf)) {
+      marketStr = data.marketAsOfDate;
+    } else if (isDateOnly(data.dataAsOf)) {
+      marketStr = `${data.marketAsOfDate}（最新行情 ${data.dataAsOf} 美东收盘）`;
+    } else {
+      marketStr = `${data.marketAsOfDate}（最新行情 ${bjTime(data.dataAsOf)} 北京）`;
+    }
+  } else if (data.marketAsOfDate) {
+    marketStr = data.marketAsOfDate;
+  } else if (data.dataAsOf) {
+    marketStr = fmtCardTime(data.dataAsOf);
+  }
   document.getElementById('fetched').textContent =
-    '更新于 ' + bjTime(data.fetchedAt) + '（北京）· 数据截至 ' + (data.dataAsOf ? bjTime(data.dataAsOf) : '—') +
-    ' · 每日约 07:30 自动更新；「实时更新」直接从你的浏览器抓最新数据并立即重绘本页，「重新载入」拉取已部署数据，「触发 Actions 更新」把新数据存档到 GitHub';
+    `抓取于 ${fetchedStr}（北京） · 市场数据截至 ${marketStr}` +
+    ' · 每日约 08:17 自动更新；「实时更新」由浏览器直连行情刷新本页，「重新载入」拉取已部署存档，「触发 Actions 更新」写入 GitHub';
+
+  // Smarter Warning Banner (business-day-aware)
   const warn = document.getElementById('staleWarn');
-  const ageH = data.dataAsOf ? (Date.now() - new Date(data.dataAsOf).getTime()) / 36e5 : 999;
-  // Age-aware warning: a snapshot value from a few hours ago is not an
-  // alarm. Warn only when a fallback value is genuinely old (>48h), the
-  // liquidity block is >3 days old, or the newest data overall is >36h.
-  const staleOld = (data.macro || []).filter(m => m.stale && m.asOf &&
-    (Date.now() - new Date(m.asOf).getTime()) / 36e5 > 48).map(m => m.symbol);
-  const liqOld = data.liquidityStale && data.liquidity && data.liquidity.asOfDate &&
-    (Date.now() - new Date(data.liquidity.asOfDate).getTime()) / 864e5 > 3;
-  if (staleOld.length || liqOld || ageH > 36) {
-    const parts = [];
-    if (staleOld.length) parts.push('回退指标已超 48 小时：' + staleOld.join('、'));
-    if (liqOld) parts.push('利差专区为上一版数据');
-    if (ageH > 36 && data.dataAsOf) parts.push('最新数据时间距今约 ' + Math.round(ageH) + ' 小时');
-    warn.textContent = '⚠ 数据可能已过期 — ' + parts.join('；') + '。可点「实时更新」从你的浏览器立即抓取最新数据，或以各卡片标注的数据时间为准。';
+  const warnParts = [];
+
+  // 1) liquidityWarnings (top-level or nested under liquidity.warnings / continuity)
+  const liqWarns = [];
+  if (Array.isArray(data.liquidityWarnings)) liqWarns.push(...data.liquidityWarnings);
+  if (data.liquidity && Array.isArray(data.liquidity.warnings)) {
+    data.liquidity.warnings.forEach(w => { if (!liqWarns.includes(w)) liqWarns.push(w); });
+  }
+  if (!liqWarns.length && data.liquidity && data.liquidity.continuity && data.liquidity.continuity.ok === false) {
+    liqWarns.push(`流动性序列连续性校验未通过（最大间隔 ${data.liquidity.continuity.maxGapDays} 天）`);
+  }
+  if (liqWarns.length) warnParts.push(...liqWarns);
+
+  // 2) staleSymbols > 48h
+  const staleOldSet = new Set();
+  (data.macro || []).forEach(m => {
+    if (m.stale) {
+      const ms = asOfMs(m.asOf);
+      if (isNaN(ms) || (Date.now() - ms) / 36e5 > 48) staleOldSet.add(m.symbol);
+    }
+  });
+  if (Array.isArray(data.staleSymbols)) {
+    const macroBy = {}; (data.macro || []).forEach(m => macroBy[m.symbol] = m);
+    data.staleSymbols.forEach(sym => {
+      const m = macroBy[sym];
+      const ms = m ? asOfMs(m.asOf) : NaN;
+      if (!m || isNaN(ms) || (Date.now() - ms) / 36e5 > 48) staleOldSet.add(sym);
+    });
+  }
+  const staleOld = Array.from(staleOldSet);
+  if (staleOld.length) warnParts.push('回退指标已超 48 小时：' + staleOld.join('、'));
+
+  // 3) liquidityStale === true
+  if (data.liquidityStale) {
+    warnParts.push('流动性象限未能刷新（当前为上一版缓存）');
+  }
+
+  // 4) Business-day-aware staleness: > 108h always (allows 3-day holiday weekends), or > 36h on Tue-Fri in America/New_York
+  const refAsOf = data.dataAsOf || data.marketAsOfDate;
+  const refMs = asOfMs(refAsOf);
+  const ageH = Number.isFinite(refMs) ? (Date.now() - refMs) / 36e5 : 999;
+  const nyDay = nyWeekday();
+  const isMidWeek = ['Tue', 'Wed', 'Thu', 'Fri'].includes(nyDay);
+  if (ageH > 108 || (isMidWeek && ageH > 36)) {
+    warnParts.push(Number.isFinite(refMs)
+      ? `最新数据时间距今约 ${Math.round(ageH)} 小时`
+      : '缺少有效数据时间戳');
+  }
+
+  if (warnParts.length) {
+    warn.textContent = '⚠ 数据提醒 — ' + warnParts.join('；') + '。可点「实时更新」从浏览器立即抓取最新行情，或以各卡片标注时间为准。';
     warn.style.display = 'block';
   } else {
     warn.style.display = 'none';
   }
 
-  // macro cards
-  const grid = document.getElementById('macroGrid'); grid.innerHTML = '';
-  data.macro.forEach((m, i) => {
+  // Macro cards
+  const grid = document.getElementById('macroGrid');
+  grid.innerHTML = '';
+  (data.macro || []).forEach((m, i) => {
     const dec = DEC[m.symbol] ?? 2;
     const chgHtml = m.symbol === '^TNX'
       ? `<span class="chg ${cls(m.changeAbs)}">${sgn(m.changeAbs * 100, 1)} bp</span>`
       : `<span class="chg ${cls(m.changePct)}">${sgn(m.changePct)}%</span>`;
-    const card = document.createElement('div'); card.className = 'card';
-    card.innerHTML = `<div class="head"><span class="name">${m.name}</span><span class="sym">${m.symbol}</span></div>
-      <div class="price">${fmt(m.price, dec)}${m.unit ? m.unit : ''}${chgHtml}</div>
+    const timeLabel = m.asOfIsApprox ? '采集时间' : '数据时间';
+    const ms = asOfMs(m.asOf);
+    const staleTag = m.stale
+      ? ((!Number.isFinite(ms) || (Date.now() - ms) / 36e5 > 48)
+        ? ' · <b style="color:#b9770e">回退快照（抓取失败）</b>'
+        : ' · 快照值（本次抓取失败）')
+      : '';
+    const unitHtml = m.unit
+      ? (m.unit === '%' ? '%' : `<span class="unit">${esc(m.unit)}</span>`)
+      : '';
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `<div class="head"><span class="name">${esc(m.name)}</span><span class="sym">${esc(m.symbol)}</span></div>
+      <div class="price">${fmt(m.price, dec)}${unitHtml}${chgHtml}</div>
       <div class="spark"><canvas id="spark${i}"></canvas></div>
-      <div class="src">来源：${m.source} · 数据时间 ${bjTime(m.asOf)}（北京）${m.stale ? ((Date.now() - new Date(m.asOf).getTime()) / 36e5 > 48 ? ' · <b style="color:#b9770e">回退快照（抓取失败）</b>' : ' · 快照值（本次抓取失败）') : ''}</div>`;
+      <div class="src">来源：${esc(m.source)} · ${timeLabel} ${esc(fmtCardTime(m.asOf))}${staleTag}</div>`;
     grid.appendChild(card);
+
+    const spark = Array.isArray(m.spark) ? m.spark : [];
     const color = m.changePct >= 0 ? '192,57,43' : '30,132,73';
-    charts.push(new Chart(document.getElementById('spark' + i), {
-      type: 'line',
-      data: {labels: m.spark.map((_, k) => k), datasets: [{data: m.spark, borderWidth: 1.5, pointRadius: 0, tension: .25,
-              borderColor: `rgb(${color})`, backgroundColor: `rgba(${color},0.12)`, fill: true}]},
-      options: {responsive: true, maintainAspectRatio: false, plugins: {legend: {display: false}, tooltip: {enabled: false}},
-                scales: {x: {display: false}, y: {display: false}}, animation: false}
-    }));
+    const sparkCanvas = document.getElementById('spark' + i);
+    if (typeof Chart !== 'undefined' && spark.length) {
+      charts.push(new Chart(sparkCanvas, {
+        type: 'line',
+        data: {
+          labels: spark.map((_, k) => k),
+          datasets: [{
+            data: spark, borderWidth: 1.5, pointRadius: spark.length <= 1 ? 2 : 0, tension: .25,
+            borderColor: `rgb(${color})`, backgroundColor: `rgba(${color},0.12)`, fill: true
+          }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: {legend: {display: false}, tooltip: {enabled: false}},
+          scales: {x: {display: false}, y: {display: false}}, animation: false
+        }
+      }));
+    } else if (spark.length) {
+      drawFallbackSpark(sparkCanvas, spark, color);
+    }
   });
 
-  // liquidity
-  const L = data.liquidity, area = document.getElementById('liqArea');
+  // Liquidity quadrant
+  const L = data.liquidity;
+  const area = document.getElementById('liqArea');
   if (!L) {
     document.getElementById('liqNote').textContent = '';
-    area.innerHTML = '<div class="sub">流动性象限数据暂缺（财政部数据抓取失败时会出现，请看 Actions 日志）</div>';
+    area.innerHTML = '<div class="sub">流动性象限数据暂缺（财政部或行情数据抓取失败时会出现，可点「实时更新」或查看 Actions 日志）</div>';
   } else {
     document.getElementById('liqNote').textContent = '判定基于 ' + L.asOfDate + ' 收盘';
-    const q = QUAD[L.quadrant5];
-    const per = (c, k, bp) => [1,5,10,20].map(n => `<span>${n}日 ${sgn(c['d'+n][k], bp ? 0 : 2)}${bp ? 'bp' : ''}</span>`).join('');
-    const card = (name, val, changes) => `<div class="card"><div class="name">${name}</div>
+    const q5Num = Object.prototype.hasOwnProperty.call(QUAD, L.quadrant5) ? Number(L.quadrant5) : null;
+    const q10Num = Object.prototype.hasOwnProperty.call(QUAD, L.quadrant10) ? Number(L.quadrant10) : null;
+    const q5 = q5Num != null ? QUAD[q5Num] : null;
+    const q10 = q10Num != null ? QUAD[q10Num] : null;
+
+    const headlineHtml = q5
+      ? `<span class="q">当前象限 ${q5Num} · ${esc(q5.name)}</span>${L.divergent ? '（过渡 / 分歧）' : ''}`
+      : `<span class="q">当前象限：横盘 / 方向未定</span>`;
+
+    const q5FlatNote = q5 ? '' : '，至少一项横盘（变动为 0），暂不归入四象限';
+    const q10Text = q10
+      ? `象限 ${q10Num}（${esc(q10.name)}）${q5 ? (L.divergent ? '，与主判定分歧' : '，与主判定一致') : '，主判定横盘待方向明朗'}`
+      : `横盘 / 方向未定${q5 ? '（10 日变动含横盘项，暂无法确认主判定）' : '（5 日与 10 日均未形成明确方向）'}`;
+
+    const descText = q5
+      ? `${q5.desc} 判定口径：5 日主判定、10 日确认、1 日只展示。`
+      : '当近 5 个交易日 DXY 或 10Y-2Y 利差变动为 0（横盘）时，暂无法归入 1–4 任一象限，建议结合 10 日与 20 日变化观察方向。判定口径：5 日主判定、10 日确认、1 日只展示。';
+
+    const d5BaseDate = (L.changes && L.changes.d5 && L.changes.d5.baseDate) ? L.changes.d5.baseDate : '—';
+
+    const per = (c, k, bp) => [1, 5, 10, 20].map(n => {
+      const item = c && c['d' + n];
+      const val = item ? item[k] : null;
+      const tip = item && item.baseDate ? ` title="基准日：${esc(item.baseDate)}"` : '';
+      return `<span class="chgitem"${tip}>${n}日 ${val == null ? '—' : sgn(val, bp ? 0 : 2) + (bp ? 'bp' : '')}</span>`;
+    }).join('');
+
+    const liqCard = (name, val, changes) => `<div class="card"><div class="name">${esc(name)}</div>
       <div class="price">${val}</div><div class="chg">${changes}</div></div>`;
+
+    const seriesLen = Array.isArray(L.series) ? L.series.length : 0;
+
     area.innerHTML = `
-      <div class="banner"><span class="q">当前象限 ${L.quadrant5} · ${q ? q.name : ''}</span>${L.divergent ? '（过渡 / 分歧）' : ''}
-        <br>主判定（近 5 个交易日）：DXY ${dirWord(L.dxyDir5)}、利差 ${dirWord(L.spreadDir5)}（自 ${L.changes.d5.baseDate} 起）。10 日确认：象限 ${L.quadrant10}${L.divergent ? '，与主判定分歧' : '，与主判定一致'}。
-        <br><span class="sub">${q ? q.desc : ''} 判定口径：5 日主判定、10 日确认、1 日只展示。</span></div>
+      <div class="banner">${headlineHtml}
+        <br>主判定（近 5 个交易日）：DXY ${dirWord(L.dxyDir5)}、利差 ${dirWord(L.spreadDir5)}（自 ${esc(d5BaseDate)} 起）${q5FlatNote}。10 日确认：${q10Text}。
+        <br><span class="sub">${esc(descText)}</span></div>
       <div class="grid liqcards">
-        ${card('美元指数 DXY', fmt(L.current.dxy, 3), per(L.changes, 'dxy', false))}
-        ${card('2Y 美债收益率', fmt(L.current.y2) + '%', per(L.changes, 'y2Bp', true))}
-        ${card('10Y 美债收益率', fmt(L.current.y10) + '%', per(L.changes, 'y10Bp', true))}
-        ${card('利差 10Y-2Y', sgn(L.current.spreadBp, 0) + 'bp', per(L.changes, 'spreadBp', true))}
+        ${liqCard('美元指数 DXY', fmt(L.current.dxy, 3), per(L.changes, 'dxy', false))}
+        ${liqCard('2Y 美债收益率', fmt(L.current.y2) + '%', per(L.changes, 'y2Bp', true))}
+        ${liqCard('10Y 美债收益率', fmt(L.current.y10) + '%', per(L.changes, 'y10Bp', true))}
+        ${liqCard('利差 10Y-2Y', sgn(L.current.spreadBp, 0) + 'bp', per(L.changes, 'spreadBp', true))}
       </div>
-      <div class="chartbox"><div class="ttl">利差（10Y-2Y，bp）· 近 ${L.series.length} 个交易日</div>
-        <div class="chartwrap"><canvas id="chSpread"></canvas></div></div>
-      <div class="chartbox"><div class="ttl">2Y 与 10Y 收益率（%）</div>
-        <div class="chartwrap"><canvas id="chYields"></canvas></div></div>
+      <div class="liqcharts">
+        <div class="chartbox"><div class="ttl">美元指数（DXY）· 近 ${seriesLen} 个交易日</div>
+          <div class="chartwrap"><canvas id="chDxy"></canvas></div></div>
+        <div class="chartbox"><div class="ttl">利差（10Y-2Y，bp）· 近 ${seriesLen} 个交易日</div>
+          <div class="chartwrap"><canvas id="chSpread"></canvas></div></div>
+        <div class="chartbox"><div class="ttl">2Y 与 10Y 收益率（%）· 近 ${seriesLen} 个交易日</div>
+          <div class="chartwrap"><canvas id="chYields"></canvas></div></div>
+      </div>
       <table><tr><th>象限</th><th>组合</th><th>含义</th></tr>
-        ${[1,2,3,4].map(n => `<tr class="${n === L.quadrant5 ? 'hl' : ''}"><td>象限 ${n}</td><td>${QUAD[n].name}</td><td>${QUAD[n].desc}</td></tr>`).join('')}
+        ${[1, 2, 3, 4].map(n => `<tr class="${n === q5Num ? 'hl' : ''}"><td>象限 ${n}</td><td>${esc(QUAD[n].name)}</td><td>${esc(QUAD[n].desc)}</td></tr>`).join('')}
       </table>
-      <div class="sub" style="margin-top:8px">交叉核验：财政部 10Y ${fmt(L.crossCheck.treasury10Y)}%（${L.crossCheck.treasuryDate}） vs Yahoo ^TNX ${fmt(L.crossCheck.yahooTnx, 3)}%，差 ${sgn(L.crossCheck.diffBp, 1)}bp</div>`;
-    const labels = L.series.map(r => r.date.slice(5));
-    const mk = (id, datasets) => charts.push(new Chart(document.getElementById(id), {
-      type: 'line', data: {labels, datasets},
-      options: {responsive: true, maintainAspectRatio: false, interaction: {mode: 'index', intersect: false},
-                scales: {x: {ticks: {maxTicksLimit: 8}}, y: {ticks: {maxTicksLimit: 6}}}, animation: false}
-    }));
-    mk('chSpread', [{label: '利差 bp', data: L.series.map(r => r.spreadBp), borderColor: '#e67e22', borderWidth: 1.5, pointRadius: 0, tension: .25}]);
-    mk('chYields', [
-      {label: '10Y', data: L.series.map(r => r.y10), borderColor: '#2471a3', borderWidth: 1.5, pointRadius: 0, tension: .25},
-      {label: '2Y', data: L.series.map(r => r.y2), borderColor: '#c0392b', borderWidth: 1.5, pointRadius: 0, tension: .25},
-    ]);
+      ${renderCrossCheck(L, data.macro)}`;
+
+    if (seriesLen) {
+      const labels = L.series.map(r => String(r.date || '').slice(5));
+      const dxyDs = [{label: 'DXY', data: L.series.map(r => r.dxy), borderColor: '#16a085', borderWidth: 1.5, pointRadius: 0, tension: .25}];
+      const spreadDs = [{label: '利差 bp', data: L.series.map(r => r.spreadBp), borderColor: '#e67e22', borderWidth: 1.5, pointRadius: 0, tension: .25}];
+      const yieldDs = [
+        {label: '10Y', data: L.series.map(r => r.y10), borderColor: '#2471a3', borderWidth: 1.5, pointRadius: 0, tension: .25},
+        {label: '2Y', data: L.series.map(r => r.y2), borderColor: '#c0392b', borderWidth: 1.5, pointRadius: 0, tension: .25},
+      ];
+      if (typeof Chart !== 'undefined') {
+        const mk = (id, datasets) => charts.push(new Chart(document.getElementById(id), {
+          type: 'line',
+          data: {labels, datasets},
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            interaction: {mode: 'index', intersect: false},
+            scales: {x: {ticks: {maxTicksLimit: 8}}, y: {ticks: {maxTicksLimit: 6}}},
+            animation: false
+          }
+        }));
+        mk('chDxy', dxyDs);
+        mk('chSpread', spreadDs);
+        mk('chYields', yieldDs);
+      } else {
+        drawFallbackChart(document.getElementById('chDxy'), labels, dxyDs, 2);
+        drawFallbackChart(document.getElementById('chSpread'), labels, spreadDs, 0);
+        drawFallbackChart(document.getElementById('chYields'), labels, yieldDs, 2);
+      }
+    }
   }
 
-  // signals
-  const sig = document.getElementById('signals'); sig.innerHTML = '';
-  data.signals.forEach(s => {
-    const el = document.createElement('span'); el.className = 'chip';
-    el.innerHTML = `${s.label}：<b>${s.value}</b> · ${s.verdict}`;
+  // Signals
+  const sig = document.getElementById('signals');
+  sig.innerHTML = '';
+  (data.signals || []).forEach(s => {
+    const el = document.createElement('span');
+    el.className = 'chip';
+    const toneCls = (s.tone === 'up' || s.tone === 'down' || s.tone === 'flat') ? s.tone : 'flat';
+    el.innerHTML = `${esc(s.label)}：<b class="${toneCls}">${esc(s.value)}</b> · ${esc(s.verdict)}`;
     sig.appendChild(el);
   });
-  document.getElementById('signalSummary').textContent = data.signalSummary + '（信号为自算，仅供交叉核验）';
+  document.getElementById('signalSummary').textContent = (data.signalSummary || '') + '（信号为自算，仅供交叉核验）';
 
+  // Footer data-source description
+  const liqSrcLine = (L && L.sources)
+    ? `当前流动性专区来源：DXY — ${esc(L.sources.dxy)}；收益率 — ${esc(L.sources.yields)}。<br>`
+    : '';
   document.getElementById('sources').innerHTML =
-    '数据来源：8 指标与 DXY 首选 Yahoo Finance；Yahoo 不可用时逐项备援（标普→TradingView/FRED、DXY/WTI/黄金/HYG→TradingView 同一标的、BTC→CoinGecko、10Y→财政部 Par Yield、VIX→CBOE 官方），每张卡片标注实际来源。' +
-    '2Y / 10Y — 美国财政部 Daily Treasury Par Yield Curve Rates 官方 CSV（当月 CSV + 按年归档 CSV，按表头定位 2 Yr / 10 Yr 列）。DXY 与财政部日期配对时，缺失日以前一交易日收盘填充。<br>' +
-    '比率与象限判定为自算。本页仅作数据展示，不构成投资建议。';
+    '数据来源：每日存档（GitHub Actions）聚合 CNBC / Yahoo Finance 及逐项官方备援（标普→TradingView/FRED、BTC→CoinGecko、VIX→CBOE 官方、10Y→财政部 Par Yield），2Y / 10Y 基准序列取自美国财政部 Daily Treasury Par Yield Curve Rates 官方 CSV，DXY 按交易日配对并以前一交易日收盘填充缺失日。<br>' +
+    '浏览器「实时更新」零代理直连 CNBC 行情与 3 个月日线接口（并行拉取 8 项宏观指标及 US2Y/US10Y，自动过滤非 BTC 周末脏 bar 并叠加盘中实时报价），单品种失败时按日期合并回退至 TradingView 实时报价。<br>' +
+    liqSrcLine +
+    '比率、象限判定与连续性校验为自算。本页仅作数据展示，不构成投资建议。';
 }
 
 document.getElementById('btnRefresh').addEventListener('click', load);
