@@ -1,7 +1,7 @@
 {
  "schemaVersion": 2,
- "fetchedAt": "2026-12-27T08:52:08.710236+00:00",
- "dataAsOf": "2026-12-27T08:51:00+00:00",
+ "fetchedAt": "2026-12-27T12:11:21.649343+00:00",
+ "dataAsOf": "2026-12-27T12:11:00+00:00",
  "marketAsOfDate": "2026-12-24",
  "degraded": false,
  "staleSymbols": [],
@@ -173,11 +173,11 @@
    "symbol": "BTC-USD",
    "name": "比特币现货",
    "unit": "USD",
-   "price": 49810.86,
+   "price": 49937.0,
    "prevClose": 49201.37,
-   "changeAbs": 609.489999999998,
-   "changePct": 1.2387663189053433,
-   "asOf": "2026-12-27T08:51:00+00:00",
+   "changeAbs": 735.6299999999974,
+   "changePct": 1.495141293829821,
+   "asOf": "2026-12-27T12:11:00+00:00",
    "asOfDate": "2026-12-27",
    "asOfIsApprox": false,
    "spark": [
@@ -211,7 +211,7 @@
     48578.8,
     49785.13,
     49201.37,
-    49810.86
+    49937.0
    ],
    "sparkDates": [
     "2026-11-27",
@@ -965,7 +965,7 @@
  },
  "workbenchMeta": {
   "historyFile": "data/macro_history.json",
-  "historyHash": "c8cf4dce7d4f986ecce86be8cdbb0c41dc2ccc8c5be6d284fd8b6b3c5dd3b037",
+  "historyHash": "0d3bdfbda930628fabff327d7a1acc60e8b252e78395901306a039ea643df540",
   "asOfDate": "2026-12-24",
   "bars": 753,
   "pccAsOf": "2026-12-24",
@@ -998,5 +998,5 @@
    "us10yUs02y": 0.173
   }
  },
- "contentHash": "f71ca1c41830ac56537dfef1442854c389bfeed850ad16762beeac00234cfb25"
+ "contentHash": "b13ed674a7855133eb534921953791a7fa485ecd58ed8daba7f842b9e3afbb13"
 }
