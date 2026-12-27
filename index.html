@@ -2,122 +2,277 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" id="metaThemeColor" content="#f2f3f5">
+<script>
+(function () {
+  var pref = 'auto';
+  try {
+    var saved = localStorage.getItem('dmd_theme_v1');
+    if (saved === 'light' || saved === 'dark' || saved === 'auto') pref = saved;
+  } catch (_) {}
+  var mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+  var sysDark = !!(mq && mq.matches);
+  var resolved = pref === 'dark' ? 'dark' : (pref === 'light' ? 'light' : (sysDark ? 'dark' : 'light'));
+  var root = document.documentElement;
+  root.dataset.theme = resolved;
+  root.dataset.themePref = pref;
+  root.style.colorScheme = resolved;
+  var meta = document.getElementById('metaThemeColor');
+  if (meta) meta.setAttribute('content', resolved === 'dark' ? '#000000' : '#f2f3f5');
+})();
+</script>
 <title>Daily Macro Dashboard</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
 <style>
+  :root {
+    color-scheme: light;
+    --bg: #f2f3f5;
+    --surface: #ffffff;
+    --surface-2: #fafbfc;
+    --surface-hover: #f3f5f8;
+    --surface-glass: rgba(255, 255, 255, 0.92);
+    --shadow-bar: 0 2px 8px rgba(15, 23, 42, 0.05);
+    --border: #e6e8eb;
+    --border-strong: #d8dce1;
+    --border-hover: #c2c8d1;
+    --border-dashed: #e5e9f0;
+    --border-dotted: #cccccc;
+    --text: #1a1a2e;
+    --text-strong: #111827;
+    --text-secondary: #475569;
+    --text-muted: #788292;
+    --text-subtle: #8c95a3;
+    --text-disabled: #aaaaaa;
+    --navpill-bg: #e9ecf1;
+    --navpill-text: #394252;
+    --navpill-bg-hover: #dde2ea;
+    --pill-active-bg: #1e293b;
+    --pill-active-text: #ffffff;
+    --pill-active-border: #1e293b;
+    --accent-soft-bg: #eff6ff;
+    --accent-soft-text: #1d4ed8;
+    --accent-soft-border: #93c5fd;
+    --up: #c0392b;
+    --down: #1e8449;
+    --flat: #666666;
+    --tag-red-bg: #fdecec;
+    --tag-red-text: #c0392b;
+    --tag-blue-bg: #eaf2fd;
+    --tag-blue-text: #1d4ed8;
+    --tag-green-bg: #e8f6ee;
+    --tag-green-text: #1e8449;
+    --tag-gray-bg: #eff1f4;
+    --tag-gray-text: #5b6472;
+    --row-hl-bg: #fdf3e3;
+    --warn-bg: #fdf3e3;
+    --warn-border: #e8c98a;
+    --warn-text: #7a4d00;
+    --stale-text: #b9770e;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #000000;
+    --surface: #0c1017;
+    --surface-2: #141a24;
+    --surface-hover: #1c2432;
+    --surface-glass: rgba(12, 16, 23, 0.88);
+    --shadow-bar: 0 4px 16px rgba(0, 0, 0, 0.65);
+    --border: #1e2736;
+    --border-strong: #2c384c;
+    --border-hover: #3e4e68;
+    --border-dashed: #243044;
+    --border-dotted: #475569;
+    --text: #e2e8f0;
+    --text-strong: #f8fafc;
+    --text-secondary: #94a3b8;
+    --text-muted: #7c8aa0;
+    --text-subtle: #64748b;
+    --text-disabled: #475569;
+    --navpill-bg: #141a24;
+    --navpill-text: #cbd5e1;
+    --navpill-bg-hover: #1e2736;
+    --pill-active-bg: #f1f5f9;
+    --pill-active-text: #090d14;
+    --pill-active-border: #f1f5f9;
+    --accent-soft-bg: rgba(59, 130, 246, 0.16);
+    --accent-soft-text: #60a5fa;
+    --accent-soft-border: rgba(96, 165, 250, 0.45);
+    --up: #f87171;
+    --down: #4ade80;
+    --flat: #94a3b8;
+    --tag-red-bg: rgba(248, 113, 113, 0.16);
+    --tag-red-text: #fca5a5;
+    --tag-blue-bg: rgba(96, 165, 250, 0.16);
+    --tag-blue-text: #93c5fd;
+    --tag-green-bg: rgba(74, 222, 128, 0.15);
+    --tag-green-text: #86efac;
+    --tag-gray-bg: #1e2736;
+    --tag-gray-text: #94a3b8;
+    --row-hl-bg: rgba(245, 158, 11, 0.15);
+    --warn-bg: rgba(245, 158, 11, 0.12);
+    --warn-border: rgba(245, 158, 11, 0.42);
+    --warn-text: #fcd34d;
+    --stale-text: #fbbf24;
+  }
+
   html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-behavior: smooth; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
-         font-size: 13px; color: #1a1a2e; background: #f2f3f5; }
-  .wrap { max-width: 1380px; margin: 0 auto; padding: 16px 14px 48px; }
-  h1 { font-size: 17px; font-weight: 800; margin: 2px 0 8px; letter-spacing: -0.01em; }
+         font-size: 13px; color: var(--text); background: var(--bg); overflow-x: clip; }
+  button, a { -webkit-tap-highlight-color: transparent; }
+  .wrap {
+    --wrap-pt: 16px;
+    --wrap-px: 14px;
+    --wrap-pb: 48px;
+    max-width: 1380px;
+    margin: 0 auto;
+    padding-top: calc(var(--wrap-pt) + env(safe-area-inset-top, 0px));
+    padding-right: max(var(--wrap-px), env(safe-area-inset-right, 0px));
+    padding-bottom: calc(var(--wrap-pb) + env(safe-area-inset-bottom, 0px));
+    padding-left: max(var(--wrap-px), env(safe-area-inset-left, 0px));
+  }
+  h1 { font-size: 17px; font-weight: 800; margin: 2px 0 8px; letter-spacing: -0.01em; color: var(--text-strong); }
   h2 { font-size: 14px; font-weight: 700; margin: 24px 0 10px; display: flex;
-       justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px; }
-  h2 .note { font-weight: 400; color: #788292; font-size: 12px; }
+       justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px; color: var(--text-strong); }
+  h2[id] { scroll-margin-top: calc(64px + env(safe-area-inset-top, 0px)); }
+  h2 .note { font-weight: 400; color: var(--text-muted); font-size: 12px; }
   .topbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .sub { color: #788292; font-size: 12px; line-height: 1.5; }
-  button.act, a.act { font-size: 12.5px; padding: 6px 12px; border-radius: 8px; border: 1px solid #d8dce1;
-    background: #fff; color: #1a1a2e; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
-  button.act:hover, a.act:hover { background: #f7f8fa; border-color: #c2c8d1; }
-  button.act:disabled { color: #aaa; cursor: default; }
+  .sub { color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+  button.act, a.act { font-size: 12.5px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border-strong);
+    background: var(--surface); color: var(--text); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; font-family: inherit; }
+  button.act:hover, a.act:hover { background: var(--surface-hover); border-color: var(--border-hover); }
+  button.act:disabled { color: var(--text-disabled); cursor: default; }
   .btns { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
   .navpills { display: flex; gap: 6px; flex-wrap: wrap; }
-  .navpills a { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #e9ecf1; color: #394252; text-decoration: none; font-weight: 500; }
-  .navpills a:hover { background: #dde2ea; color: #111827; }
+  .navpills a { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--navpill-bg); color: var(--navpill-text); text-decoration: none; font-weight: 500; }
+  .navpills a:hover { background: var(--navpill-bg-hover); color: var(--text-strong); }
+
+  .theme-seg {
+    display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+    border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .theme-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    padding: 4px 8px; border: 0; border-radius: 999px; background: transparent;
+    color: var(--text-muted); font-size: 11.5px; font-weight: 600; font-family: inherit;
+    line-height: 1; cursor: pointer; white-space: nowrap;
+  }
+  .theme-btn:hover { color: var(--text-strong); }
+  .theme-btn.active { background: var(--pill-active-bg); color: var(--pill-active-text); }
+  .theme-btn:focus-visible { outline: 2px solid var(--accent-soft-text); outline-offset: 1px; }
 
   .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
-  .card { background: #fff; border: 1px solid #e6e8eb; border-radius: 11px; padding: 10px 11px; min-width: 0; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 10px 11px; min-width: 0; }
   .card .head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; }
   .card .name { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .card .sym { color: #8c95a3; font-size: 11px; font-variant-numeric: tabular-nums; flex-shrink: 0; }
-  .card .price { font-size: 14.5px; font-weight: 800; margin: 4px 0 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .card .price .unit { font-size: 11px; font-weight: 600; color: #666; margin-left: 2px; }
+  .card .sym { color: var(--text-subtle); font-size: 11px; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+  .card .price { font-size: 14.5px; font-weight: 800; margin: 4px 0 2px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-strong); }
+  .card .price .unit { font-size: 11px; font-weight: 600; color: var(--text-secondary); margin-left: 2px; }
   .card .price .chg { font-size: 12px; font-weight: 600; margin-left: 6px; display: inline; }
   .spark { height: 44px; margin-top: 4px; position: relative; }
   .spark canvas, .chartwrap canvas, .wb-canvas-wrap canvas { width: 100%; height: 100%; display: block; }
-  .src { color: #8c95a3; font-size: 11px; margin-top: 4px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .src { color: var(--text-subtle); font-size: 11px; margin-top: 4px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stale-badge, .stale-tag { color: var(--stale-text); }
 
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .chip { background: #fff; border: 1px solid #e6e8eb; border-radius: 999px; padding: 5px 12px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .chip { background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; font-weight: 600; white-space: nowrap; flex-shrink: 0; display: inline-block; }
   .chip .tag { margin-left: 5px; }
-  .tag-red { background: #fdecec; color: #c0392b; }
-  .tag-blue { background: #eaf2fd; color: #1d4ed8; }
-  .tag-green { background: #e8f6ee; color: #1e8449; }
-  .tag-gray { background: #eff1f4; color: #5b6472; }
+  .tag-red { background: var(--tag-red-bg); color: var(--tag-red-text); }
+  .tag-blue { background: var(--tag-blue-bg); color: var(--tag-blue-text); }
+  .tag-green { background: var(--tag-green-bg); color: var(--tag-green-text); }
+  .tag-gray { background: var(--tag-gray-bg); color: var(--tag-gray-text); }
 
   .wb-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin-top: 9px; }
-  .wb-mini { background: #fff; border: 1px solid #e6e8eb; border-radius: 10px; padding: 8px 10px; min-width: 0;
+  .wb-mini { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; min-width: 0;
              display: flex; flex-direction: column; gap: 4px; }
   .wb-mini-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-  .wb-mini .k { font-size: 11.5px; color: #647082; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .wb-mini .v { font-size: 13.5px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wb-mini .k { font-size: 11.5px; color: var(--text-secondary); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wb-mini .v { font-size: 13.5px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-strong); }
   .wb-mini .v .sub { font-weight: 500; margin-left: 4px; }
 
   /* 2x2 TradingView Market Data Workbench */
-  .wb-bar { background: #fff; border: 1px solid #e2e6ec; border-radius: 12px; padding: 9px 12px; margin-bottom: 10px;
+  .wb-bar { background: var(--surface-glass); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+            border: 1px solid var(--border); border-radius: 12px; padding: 9px 12px; margin-bottom: 10px;
             display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-            position: sticky; top: 6px; z-index: 20; box-shadow: 0 2px 8px rgba(15,23,42,0.05); }
+            position: sticky; top: calc(6px + env(safe-area-inset-top, 0px)); z-index: 20; box-shadow: var(--shadow-bar); }
   .wb-group { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-  .wb-lbl { font-size: 11.5px; color: #707b8c; font-weight: 600; margin-right: 2px; }
-  .pill { font-size: 12px; padding: 4px 9px; border-radius: 6px; border: 1px solid #dce1e8; background: #fff;
-          color: #374151; cursor: pointer; font-weight: 500; line-height: 1.2; }
-  .pill:hover { background: #f3f5f8; }
-  .pill.active { background: #1e293b; color: #fff; border-color: #1e293b; }
-  .pill.subtle.active { background: #eff6ff; color: #1d4ed8; border-color: #93c5fd; }
-  .wb-date { font-size: 12px; padding: 3px 7px; border-radius: 6px; border: 1px solid #d4dae3; background: #fff; color: #1e293b; font-family: inherit; }
+  .wb-lbl { font-size: 11.5px; color: var(--text-muted); font-weight: 600; margin-right: 2px; }
+  .pill { font-size: 12px; padding: 4px 9px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--surface-2);
+          color: var(--text-secondary); cursor: pointer; font-weight: 500; line-height: 1.2; font-family: inherit; }
+  .pill:hover { background: var(--surface-hover); color: var(--text-strong); }
+  .pill.active { background: var(--pill-active-bg); color: var(--pill-active-text); border-color: var(--pill-active-border); }
+  .pill.subtle.active { background: var(--accent-soft-bg); color: var(--accent-soft-text); border-color: var(--accent-soft-border); }
+  .wb-date { font-size: 12px; padding: 3px 7px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); font-family: inherit; }
 
   .wb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .wb-grid.expanded-mode { grid-template-columns: 1fr; }
-  .wb-quad { background: #fff; border: 1px solid #dfe3ea; border-radius: 12px; padding: 10px 10px 8px;
+  .wb-quad { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 10px 8px;
              display: flex; flex-direction: column; min-width: 0; position: relative; }
   .wb-quad.hidden { display: none; }
-  .wb-quad.expanded .wb-pane-full { height: 500px; }
-  .wb-quad.expanded .wb-pane-top { height: 270px; }
-  .wb-quad.expanded .wb-pane-bot { height: 230px; }
+  .wb-quad.expanded .wb-pane-full  { height: var(--wb-exp-full, min(64dvh, 500px)); }
+  .wb-quad.expanded .wb-pane-q4    { height: var(--wb-exp-q4, min(60dvh, 466px)); }
+  .wb-quad.expanded .wb-pane-top   { height: var(--wb-exp-top, min(35dvh, 270px)); }
+  .wb-quad.expanded .wb-pane-bot   { height: var(--wb-exp-bot, min(29dvh, 230px)); }
+  .wb-quad.expanded .wb-pane-q3top { height: var(--wb-exp-q3top, min(36dvh, 280px)); }
+  .wb-quad.expanded .wb-pane-q3bot { height: var(--wb-exp-q3bot, min(28dvh, 220px)); }
 
   .wb-qhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 4px; min-height: 36px; }
-  .wb-qtitle { font-size: 12.5px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .wb-qsub { font-size: 11px; color: #7c8798; font-weight: 500; }
+  .wb-qtitle { font-size: 12.5px; font-weight: 700; color: var(--text-strong); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .wb-qsub { font-size: 11px; color: var(--text-muted); font-weight: 500; }
   .wb-hud { font-size: 11.5px; line-height: 1.5; display: flex; flex-wrap: wrap; gap: 4px 10px; font-variant-numeric: tabular-nums; margin-top: 2px; }
   .wb-hud .item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
   .wb-hud .dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
-  .wb-hud .val { font-weight: 700; color: #111827; }
-  .wb-hud .raw { color: #6b7280; font-size: 11px; }
+  .wb-hud .val { font-weight: 700; color: var(--text-strong); }
+  .wb-hud .raw { color: var(--text-muted); font-size: 11px; }
   .wb-qacts { display: flex; gap: 4px; align-items: center; flex-shrink: 0; }
-  .wb-iconbtn { font-size: 11.5px; padding: 3px 7px; border-radius: 6px; border: 1px solid #e2e6ec; background: #fafbfc; color: #475569; cursor: pointer; }
-  .wb-iconbtn:hover { background: #eef1f6; color: #0f172a; }
-  .wb-iconbtn.active { background: #eff6ff; color: #1d4ed8; border-color: #93c5fd; }
+  .wb-iconbtn { font-size: 11.5px; padding: 3px 7px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-secondary); cursor: pointer; font-family: inherit; }
+  .wb-iconbtn:hover { background: var(--surface-hover); color: var(--text-strong); }
+  .wb-iconbtn.active { background: var(--accent-soft-bg); color: var(--accent-soft-text); border-color: var(--accent-soft-border); }
 
-  .wb-subhead { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 4px 2px 2px; border-top: 1px dashed #e5e9f0; margin-top: 4px; }
+  .wb-subhead { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 4px 2px 2px; border-top: 1px dashed var(--border-dashed); margin-top: 4px; }
   .wb-pane-full { height: 350px; position: relative; }
+  .wb-pane-q4 { height: 316px; position: relative; }
   .wb-pane-top { height: 185px; position: relative; }
   .wb-pane-bot { height: 165px; position: relative; }
   .wb-pane-q3top { height: 200px; position: relative; }
   .wb-pane-q3bot { height: 150px; position: relative; }
   .wb-canvas-wrap { width: 100%; height: 100%; position: relative; cursor: crosshair; }
+  .wb-canvas-wrap, .wb-canvas-wrap canvas {
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
 
   .wb-q4-toggles { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin: 2px 0 4px; }
-  .wb-sbtn { font-size: 11px; padding: 2px 7px; border-radius: 999px; border: 1px solid #dce1e8; background: #fff;
-             cursor: pointer; display: inline-flex; align-items: center; gap: 4px; color: #334155; font-weight: 600; }
+  .wb-sbtn { font-size: 11px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-2);
+             cursor: pointer; display: inline-flex; align-items: center; gap: 4px; color: var(--text-secondary); font-weight: 600; font-family: inherit; }
+  .wb-sbtn:hover { background: var(--surface-hover); color: var(--text-strong); }
   .wb-sbtn.off { opacity: 0.42; text-decoration: line-through; }
-  .wb-hint { font-size: 11px; color: #7c8798; margin-top: 3px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+  .wb-hint { font-size: 11px; color: var(--text-muted); margin-top: 3px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
 
-  table { width: 100%; border-collapse: collapse; background: #fff; font-size: 13px; }
-  th, td { border: 1px solid #e6e8eb; padding: 7px 9px; text-align: left; vertical-align: top; }
-  tr.hl td { background: #fdf3e3; font-weight: 600; }
-  .chartbox { background: #fff; border: 1px solid #e6e8eb; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
-  .chartbox .ttl { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); font-size: 13px; }
+  th, td { border: 1px solid var(--border); padding: 7px 9px; text-align: left; vertical-align: top; }
+  tr.hl td { background: var(--row-hl-bg); font-weight: 600; }
+  .liqtable-wrap { margin-top: 9px; overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); }
+  .liqtable-wrap .liqtable { margin-top: 0; min-width: 460px; }
+  .liqtable-wrap .liqtable th:nth-child(-n+2),
+  .liqtable-wrap .liqtable td:nth-child(-n+2) { white-space: nowrap; }
+  .chartbox { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+  .chartbox .ttl { font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--text-strong); }
   .chartwrap { height: 180px; position: relative; }
-  .banner { background: #fff; border: 1px solid #e6e8eb; border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.8; }
-  .banner .q { font-weight: 800; }
-  .foot { color: #8c95a3; font-size: 12px; margin-top: 24px; line-height: 1.7; }
-  .chg { display: flex; gap: 10px; flex-wrap: wrap; color: #555; }
-  .up, .chg.up { color: #c0392b; }
-  .down, .chg.down { color: #1e8449; }
-  .flat, .chg.flat { color: #666; }
-  .chgitem[title] { cursor: help; border-bottom: 1px dotted #ccc; }
+  .banner { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.8; }
+  .banner .q { font-weight: 800; color: var(--text-strong); }
+  .foot { color: var(--text-subtle); font-size: 12px; margin-top: 24px; line-height: 1.7; }
+  .chg { display: flex; gap: 10px; flex-wrap: wrap; color: var(--text-secondary); }
+  .up, .chg.up { color: var(--up); }
+  .down, .chg.down { color: var(--down); }
+  .flat, .chg.flat { color: var(--flat); }
+  .chgitem[title] { cursor: help; border-bottom: 1px dotted var(--border-dotted); }
   .liqcards { margin-top: 9px; }
   .liqcards .card .price { font-weight: 800; }
   .liqcards .chg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 8px; font-size: 11.5px; margin-top: 4px; font-variant-numeric: tabular-nums; }
@@ -125,34 +280,204 @@
   .liqcharts { margin-top: 9px; display: grid; grid-template-columns: 1fr; gap: 9px; }
   .liqcharts .chartbox { margin-bottom: 0; }
   .liqtable { margin-top: 9px; }
-  .warnbox { display: none; background: #fdf3e3; border: 1px solid #e8c98a; color: #7a4d00;
+  .warnbox { display: none; background: var(--warn-bg); border: 1px solid var(--warn-border); color: var(--warn-text);
              border-radius: 10px; padding: 9px 12px; margin-top: 10px; line-height: 1.6; }
 
-  @media (max-width: 900px) {
+  /* Tier 2: iPhone Duo Unfolded Landscape (760px–1023px, ~890x626) */
+  @media (max-width: 1023px) and (min-width: 760px) {
+    .wrap { --wrap-pt: 10px; --wrap-px: 12px; --wrap-pb: 32px; }
+    .wb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .grid, .wb-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .liqcharts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .liqcharts .chartbox:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    .chartwrap { height: 150px; }
+    .wb-bar { padding: 6px 10px; gap: 6px 8px; top: env(safe-area-inset-top, 0px); }
+    .wb-quad { padding: 8px 8px 6px; }
+    .wb-qhead { min-height: 30px; }
+    .wb-pane-full  { height: 260px; }
+    .wb-pane-q4    { height: 228px; }
+    .wb-pane-top   { height: 138px; }
+    .wb-pane-bot   { height: 122px; }
+    .wb-pane-q3top { height: 148px; }
+    .wb-pane-q3bot { height: 112px; }
+    .card { padding: 8px 9px; }
+    .card .price { font-size: 13.5px; white-space: normal; display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 4px; }
+    .card .price .chg { margin-left: 0; font-size: 11.5px; }
+    .liqcards .chg { gap: 2px 5px; font-size: 11px; }
+    .spark { height: 36px; }
+  }
+
+  /* Tier 3: iPhone Duo Unfolded Portrait (541px–759px, ~626x890) */
+  @media (max-width: 759px) and (min-width: 541px) {
+    .wrap { --wrap-pt: 12px; --wrap-px: 12px; --wrap-pb: 36px; }
     .wb-grid { grid-template-columns: 1fr; }
+    .grid, .wb-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .liqcharts { grid-template-columns: 1fr; }
+    .wb-bar { padding: 7px 10px; gap: 6px 8px; }
+    .wb-pane-full  { height: 300px; }
+    .wb-pane-q4    { height: 268px; }
+    .wb-pane-top   { height: 160px; }
+    .wb-pane-bot   { height: 140px; }
+    .wb-pane-q3top { height: 170px; }
+    .wb-pane-q3bot { height: 130px; }
+  }
+
+  @media (max-width: 720px) {
+    .topbar-primary h1 { order: 1; }
+    .topbar-primary .theme-seg { order: 2; margin-left: auto; }
+    .topbar-primary .navpills { order: 3; flex-basis: 100%; }
+  }
+
+  /* Tier 4: iPhone Duo Closed Outer Display (380px–540px, ~466x678) */
+  @media (max-width: 540px) {
+    .wrap { --wrap-pt: 10px; --wrap-px: 10px; --wrap-pb: 32px; }
+    .wb-grid { grid-template-columns: 1fr; gap: 8px; }
+    .grid, .wb-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+    .wb-bar { position: static; padding: 7px 9px; gap: 6px; }
+    .navpills, #wbRangeBtns, .wb-q4-toggles {
+      flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+      scrollbar-width: none; max-width: 100%;
+    }
+    .navpills::-webkit-scrollbar, #wbRangeBtns::-webkit-scrollbar, .wb-q4-toggles::-webkit-scrollbar { display: none; }
+    .navpills a, #wbRangeBtns .pill, #wbRangeBtns .wb-lbl, .wb-q4-toggles .wb-sbtn { flex: 0 0 auto; white-space: nowrap; }
+    .card { padding: 8px 9px; }
+    .card .price { font-size: 13px; white-space: normal; display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 4px; }
+    .card .price .chg { margin-left: 0; font-size: 11.5px; }
+    .wb-mini { padding: 7px 8px; }
+    .wb-mini .v { font-size: 12.5px; }
+    .liqcards .chg { gap: 2px 5px; font-size: 11px; }
+    .wb-pane-full  { height: 250px; }
+    .wb-pane-q4    { height: 224px; }
+    .wb-pane-top   { height: 136px; }
+    .wb-pane-bot   { height: 118px; }
+    .wb-pane-q3top { height: 144px; }
+    .wb-pane-q3bot { height: 110px; }
+  }
+
+  @media (max-width: 480px) {
+    .theme-btn { padding: 5px 7px; }
+    .theme-btn .lbl { display: none; }
+  }
+
+  /* Tier 5: Narrow Split View (<380px, ~320–379x626) */
+  @media (max-width: 379px) {
+    .grid, .wb-strip { grid-template-columns: 1fr; }
+    .wb-pane-full  { height: 220px; }
+    .wb-pane-q4    { height: 196px; }
+    .wb-pane-top   { height: 122px; }
+    .wb-pane-bot   { height: 108px; }
+    .wb-pane-q3top { height: 128px; }
+    .wb-pane-q3bot { height: 102px; }
+  }
+
+  @media (max-height: 500px) {
     .wb-bar { position: static; }
   }
-  @media (max-width: 720px) {
-    .grid, .wb-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+
+  /* Coarse pointer (finger / Apple Pencil) >=36px touch targets */
+  @media (pointer: coarse) {
+    button.act, a.act, .navpills a, .pill, .wb-date, .wb-sbtn {
+      min-height: 36px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .wb-iconbtn {
+      min-width: 36px;
+      min-height: 36px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .theme-btn {
+      min-height: 32px;
+      min-width: 32px;
+    }
   }
-  @media (max-width: 480px) {
-    .wrap { padding: 12px 10px 36px; }
-    .wb-pane-full { height: 290px; }
+
+  /* Safari 27.1 Foldable CSS API Progressive Enhancement: Book Mode (Vertical Hinge) */
+  @media (horizontal-viewport-segments: 2) {
+    :root {
+      --fold-pad: 8px;
+      --fold-gap-x: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
+      --wrap-left-eff: max(12px, env(safe-area-inset-left, 0px));
+      --wrap-right-eff: max(12px, env(safe-area-inset-right, 0px));
+    }
+    .wrap {
+      max-width: none;
+      padding-left: var(--wrap-left-eff);
+      padding-right: var(--wrap-right-eff);
+    }
+    .wb-grid:not(.expanded-mode),
+    .liqcharts {
+      grid-template-columns:
+        calc(env(viewport-segment-right 0 0) - var(--wrap-left-eff) - var(--fold-pad))
+        minmax(0, 1fr);
+      column-gap: calc(var(--fold-gap-x) + var(--fold-pad) * 2);
+    }
+    .liqcharts .chartbox:last-child:nth-child(odd) { grid-column: auto; }
+    .grid, .wb-strip {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      column-gap: max(8px, calc(var(--fold-gap-x) + 8px));
+    }
   }
-  @media (max-width: 390px) {
-    .grid, .wb-strip { grid-template-columns: 1fr; }
+
+  @media (horizontal-viewport-segments: 2) and (device-posture: folded) {
+    :root { --fold-pad: 12px; }
+    .wb-bar { position: static; }
+  }
+
+  /* Safari 27.1 Foldable CSS API Progressive Enhancement: Tabletop / Flex Mode (Horizontal Hinge) */
+  @media (vertical-viewport-segments: 2) {
+    :root {
+      --fold-gap-y: calc(env(viewport-segment-top 0 1) - env(viewport-segment-bottom 0 0));
+    }
+    .wb-bar {
+      position: sticky;
+      top: env(safe-area-inset-top, 0px);
+      padding: 6px 10px;
+    }
+    .wb-grid {
+      row-gap: max(12px, calc(var(--fold-gap-y) + 16px));
+    }
+    .wb-quad.expanded .wb-pane-full  { height: clamp(190px, calc(env(viewport-segment-height 0 0) - 115px), 380px); }
+    .wb-quad.expanded .wb-pane-q4    { height: clamp(170px, calc(env(viewport-segment-height 0 0) - 155px), 345px); }
+    .wb-quad.expanded .wb-pane-top,
+    .wb-quad.expanded .wb-pane-q3top { height: clamp(110px, calc((env(viewport-segment-height 0 0) - 140px) * 0.54), 210px); }
+    .wb-quad.expanded .wb-pane-bot,
+    .wb-quad.expanded .wb-pane-q3bot { height: clamp(95px,  calc((env(viewport-segment-height 0 0) - 140px) * 0.46), 180px); }
   }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="topbar">
+  <div class="topbar topbar-primary">
     <h1>Daily Macro Dashboard</h1>
     <div class="navpills">
       <a href="#sec-macro">宏观卡片</a>
       <a href="#sec-workbench">Market Data 2×2</a>
       <a href="#sec-liquidity">流动性象限</a>
       <a href="#sec-signals">信号核验</a>
+    </div>
+    <div class="theme-seg" id="themeSwitcher" role="radiogroup" aria-label="界面主题">
+      <button type="button" class="theme-btn" role="radio" aria-checked="false" tabindex="-1" data-theme-pref="light" title="浅色模式">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/>
+        </svg>
+        <span class="lbl">浅色</span>
+      </button>
+      <button type="button" class="theme-btn active" role="radio" aria-checked="true" tabindex="0" data-theme-pref="auto" title="跟随系统">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none"/>
+        </svg>
+        <span class="lbl">自动</span>
+      </button>
+      <button type="button" class="theme-btn" role="radio" aria-checked="false" tabindex="-1" data-theme-pref="dark" title="深色模式（OLED）">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M13.2 9.8A5.4 5.4 0 1 1 6.2 2.8a4.3 4.3 0 0 0 7 7z"/>
+        </svg>
+        <span class="lbl">深色</span>
+      </button>
     </div>
   </div>
   <div class="topbar">
@@ -259,7 +584,7 @@
         </div>
       </div>
       <div class="wb-q4-toggles" id="q4Toggles"></div>
-      <div class="wb-pane-full" style="height:316px"><div class="wb-canvas-wrap"><canvas id="wbQ4"></canvas></div></div>
+      <div class="wb-pane-q4"><div class="wb-canvas-wrap"><canvas id="wbQ4"></canvas></div></div>
       <div class="wb-hint">
         <span id="q4AnchorInfo">锚点：当前时间窗口最左端 = 100</span>
         <span>提示：点击图上任意交易日可将该日设为固定 =100 锚点</span>
@@ -573,6 +898,241 @@ function applyLiveQuotesToHistory(history, quotesBy, activeContracts, parseNumFn
 
   return Object.assign({}, history, { dates, series, asOfDate: dates[dates.length - 1] });
 }
+
+function resolveThemePreference(pref, systemPrefersDark) {
+  const p = (pref === 'light' || pref === 'dark' || pref === 'auto') ? pref : 'auto';
+  if (p === 'dark') return 'dark';
+  if (p === 'light') return 'light';
+  return systemPrefersDark ? 'dark' : 'light';
+}
+
+function getThemePalette(resolvedTheme) {
+  if (resolvedTheme === 'dark') {
+    return {
+      theme: 'dark',
+      metaThemeColor: '#000000',
+      grid: '#182030',
+      axisBorder: '#243044',
+      tick: '#94a3b8',
+      tickMuted: '#7c8aa0',
+      legend: '#cbd5e1',
+      crosshair: 'rgba(226, 232, 240, 0.38)',
+      tooltipBg: '#141a24',
+      tooltipTitle: '#f8fafc',
+      tooltipBody: '#cbd5e1',
+      tooltipBorder: '#2c384c',
+      primaryLine: '#f1f5f9',
+      pillText: '#090d14',
+      pcc: '#f4a3a8',
+      pccPill: '#f4a3a8',
+      pccAxis: '#fb7185',
+      ema21: '#fb7185',
+      pos: '#f87171',
+      posFill: 'rgba(248, 113, 113, 0.20)',
+      posFillSoft: 'rgba(248, 113, 113, 0.16)',
+      neg: '#60a5fa',
+      negFill: 'rgba(96, 165, 250, 0.18)',
+      negFillSoft: 'rgba(96, 165, 250, 0.16)',
+      spread: '#a78bfa',
+      spreadFill: 'rgba(167, 139, 250, 0.16)',
+      us10y: '#38bdf8',
+      us02y: '#f87171',
+      refBlue: '#60a5fa',
+      refNeutral: '#94a3b8',
+      anchorLine: '#818cf8',
+      sparkUpRgb: '248,113,113',
+      sparkDownRgb: '74,222,128',
+      sparkFillAlpha: 0.18,
+      liqDxy: '#2dd4bf',
+      liqSpread: '#fb923c',
+      liqY10: '#38bdf8',
+      liqY2: '#f87171',
+      q4: { cl1: '#f1f5f9', dxy: '#c084fc', us02y: '#f87171', hg_gc: '#38bdf8', cl_gc: '#fb923c' },
+    };
+  }
+  return {
+    theme: 'light',
+    metaThemeColor: '#f2f3f5',
+    grid: '#f1f3f7',
+    axisBorder: '#e2e6ec',
+    tick: '#64748b',
+    tickMuted: '#7c8798',
+    legend: '#475569',
+    crosshair: 'rgba(15, 23, 42, 0.35)',
+    tooltipBg: 'rgba(15, 23, 42, 0.92)',
+    tooltipTitle: '#ffffff',
+    tooltipBody: '#e2e8f0',
+    tooltipBorder: '#334155',
+    primaryLine: '#111827',
+    pillText: '#ffffff',
+    pcc: '#e5989b',
+    pccPill: '#c97b84',
+    pccAxis: '#c0392b',
+    ema21: '#d63031',
+    pos: '#dc2626',
+    posFill: 'rgba(220, 38, 38, 0.13)',
+    posFillSoft: 'rgba(220, 38, 38, 0.11)',
+    neg: '#2563eb',
+    negFill: 'rgba(37, 99, 235, 0.10)',
+    negFillSoft: 'rgba(37, 99, 235, 0.11)',
+    spread: '#7c3aed',
+    spreadFill: 'rgba(124, 58, 237, 0.08)',
+    us10y: '#0ea5e9',
+    us02y: '#ef4444',
+    refBlue: '#3b82f6',
+    refNeutral: '#64748b',
+    anchorLine: '#6366f1',
+    sparkUpRgb: '192,57,43',
+    sparkDownRgb: '30,132,73',
+    sparkFillAlpha: 0.12,
+    liqDxy: '#16a085',
+    liqSpread: '#e67e22',
+    liqY10: '#2471a3',
+    liqY2: '#c0392b',
+    q4: { cl1: '#111827', dxy: '#9333ea', us02y: '#ef4444', hg_gc: '#0284c7', cl_gc: '#ea580c' },
+  };
+}
+
+function getWorkbenchLayoutMetrics(viewportWidth, viewportHeight, isExpanded) {
+  const w = (Number.isFinite(Number(viewportWidth)) && Number(viewportWidth) > 0) ? Number(viewportWidth) : 1280;
+  const h = (Number.isFinite(Number(viewportHeight)) && Number(viewportHeight) > 0) ? Number(viewportHeight) : 800;
+  const exp = Boolean(isExpanded);
+
+  let tier;
+  if (w >= 1024) tier = 'desktop';
+  else if (w >= 760) tier = 'duo-landscape';
+  else if (w >= 541) tier = 'duo-portrait';
+  else if (w >= 380) tier = 'duo-outer';
+  else tier = 'split-narrow';
+
+  const TABLE = {
+    desktop: {
+      q1YA: 50, q1YB: 60, q2Y: 58, q3aYA: 52, q3aYB: 56, q4Y: 58, padLeft: 14,
+      xMaxTicks: exp ? 9 : 7, yTicksFull: 6, yTicksSplit: 5, yTicksQ3b: 4,
+      tickFontSize: 10.5, pillFontSize: 9.5,
+      heights: { full: 350, q4: 316, top: 185, bot: 165, q3top: 200, q3bot: 150 },
+    },
+    'duo-landscape': {
+      q1YA: 44, q1YB: 52, q2Y: 50, q3aYA: 46, q3aYB: 48, q4Y: 50, padLeft: 10,
+      xMaxTicks: exp ? 8 : 5, yTicksFull: 5, yTicksSplit: 4, yTicksQ3b: 3,
+      tickFontSize: 9.5, pillFontSize: 9.0,
+      heights: { full: 260, q4: 228, top: 138, bot: 122, q3top: 148, q3bot: 112 },
+    },
+    'duo-portrait': {
+      q1YA: 48, q1YB: 56, q2Y: 54, q3aYA: 50, q3aYB: 52, q4Y: 54, padLeft: 12,
+      xMaxTicks: exp ? 8 : 6, yTicksFull: 6, yTicksSplit: 4, yTicksQ3b: 4,
+      tickFontSize: 10.0, pillFontSize: 9.5,
+      heights: { full: 300, q4: 268, top: 160, bot: 140, q3top: 170, q3bot: 130 },
+    },
+    'duo-outer': {
+      q1YA: 44, q1YB: 50, q2Y: 48, q3aYA: 46, q3aYB: 46, q4Y: 48, padLeft: 10,
+      xMaxTicks: 5, yTicksFull: 5, yTicksSplit: 4, yTicksQ3b: 3,
+      tickFontSize: 9.5, pillFontSize: 9.0,
+      heights: { full: 250, q4: 224, top: 136, bot: 118, q3top: 144, q3bot: 110 },
+    },
+    'split-narrow': {
+      q1YA: 40, q1YB: 46, q2Y: 44, q3aYA: 42, q3aYB: 44, q4Y: 44, padLeft: 8,
+      xMaxTicks: 4, yTicksFull: 4, yTicksSplit: 3, yTicksQ3b: 3,
+      tickFontSize: 9.0, pillFontSize: 8.5,
+      heights: { full: 220, q4: 196, top: 122, bot: 108, q3top: 128, q3bot: 102 },
+    },
+  };
+
+  const cfg = TABLE[tier];
+  const q1Combined = cfg.q1YA + cfg.q1YB;
+  const q3Combined = cfg.q3aYA + cfg.q3aYB; // Strict invariant: q3bY === q3aYA + q3aYB
+
+  let heights = Object.assign({}, cfg.heights);
+  if (exp) {
+    const expFull = Math.max(260, Math.min(500, Math.round(h - 190)));
+    const expQ4   = Math.max(230, expFull - 34);
+    const expTop  = Math.round(expFull * 0.54);
+    const expBot  = expFull - expTop;
+    const expQ3T  = Math.round(expFull * 0.56);
+    const expQ3B  = expFull - expQ3T;
+    heights = { full: expFull, q4: expQ4, top: expTop, bot: expBot, q3top: expQ3T, q3bot: expQ3B };
+  }
+
+  return {
+    tier,
+    isExpanded: exp,
+    axes: {
+      q1YA: cfg.q1YA,
+      q1YB: cfg.q1YB,
+      q1Total: q1Combined,
+      q2aY: cfg.q2Y,
+      q2bY: cfg.q2Y,
+      q3aYA: cfg.q3aYA,
+      q3aYB: cfg.q3aYB,
+      q3bY: q3Combined,
+      q4Y: cfg.q4Y,
+      padLeft: cfg.padLeft,
+    },
+    ticks: {
+      xMaxTicks: cfg.xMaxTicks,
+      yFull: cfg.yTicksFull,
+      ySplit: cfg.yTicksSplit,
+      yQ3b: cfg.yTicksQ3b,
+      fontSize: cfg.tickFontSize,
+      pillFontSize: cfg.pillFontSize,
+    },
+    heights,
+  };
+}
+
+function makeLayoutState(viewportWidth, viewportHeight, metrics, postureKey) {
+  const w = Number.isFinite(viewportWidth) && viewportWidth > 0 ? Math.round(viewportWidth) : 1440;
+  const h = Number.isFinite(viewportHeight) && viewportHeight > 0 ? Math.round(viewportHeight) : 900;
+  const m = metrics || getWorkbenchLayoutMetrics(w, h, false);
+  return {
+    tier: m.tier,
+    posture: String(postureKey || 'continuous:h1:v1'),
+    orientation: w > h ? 'landscape' : 'portrait',
+    width: w,
+    height: h,
+    isExpanded: !!m.isExpanded,
+    expFull: m.isExpanded ? m.heights.full : 0,
+  };
+}
+
+function decideResponsiveLayoutSync(prev, next, opts = {}) {
+  const forceRebuild = !!opts.forceRebuild;
+  const fromVisualViewport = !!opts.fromVisualViewport;
+  const vvScale = Number.isFinite(opts.vvScale) ? opts.vvScale : 1;
+  const expHeightThreshold = Number.isFinite(opts.expHeightThreshold) ? opts.expHeightThreshold : 100;
+
+  if (!forceRebuild && fromVisualViewport && Math.abs(vvScale - 1) > 0.01) {
+    return { action: 'noop', updateExpandedHeights: false, commitState: false };
+  }
+
+  if (forceRebuild || !prev) {
+    return { action: 'rebuild', updateExpandedHeights: !!next.isExpanded, commitState: true };
+  }
+
+  const structuralChanged =
+    prev.tier !== next.tier ||
+    prev.posture !== next.posture ||
+    prev.orientation !== next.orientation;
+
+  if (structuralChanged) {
+    return { action: 'rebuild', updateExpandedHeights: !!next.isExpanded, commitState: true };
+  }
+
+  if (prev.width !== next.width) {
+    const expChanged = !!next.isExpanded && (!prev.isExpanded || prev.expFull !== next.expFull);
+    return { action: 'resize', updateExpandedHeights: expChanged, commitState: true };
+  }
+
+  if (fromVisualViewport) {
+    return { action: 'noop', updateExpandedHeights: false, commitState: false };
+  }
+
+  if (next.isExpanded && prev.isExpanded && Math.abs(next.expFull - prev.expFull) >= expHeightThreshold) {
+    return { action: 'resize-wb', updateExpandedHeights: true, commitState: true };
+  }
+
+  return { action: 'noop', updateExpandedHeights: false, commitState: false };
+}
 /* __WORKBENCH_PURE_END__ */
 
 const DEC = {'^GSPC':2, 'DX-Y.NYB':3, 'BTC-USD':2, 'CL=F':3, 'GC=F':2, '^TNX':3, '^VIX':3, 'HYG':3};
@@ -622,12 +1182,64 @@ const TV_MAP = {
 };
 
 const Q4_SERIES_META = [
-  { key: 'cl1',   label: 'CL1! 原油',     color: '#111827', rawFmt: v => '$' + fmt(v, 2) },
-  { key: 'dxy',   label: 'DXY 美元',      color: '#9333ea', rawFmt: v => fmt(v, 3) },
-  { key: 'us02y', label: 'US02Y 2Y美债',  color: '#ef4444', rawFmt: v => fmt(v, 3) + '%' },
-  { key: 'hg_gc', label: 'HG1!/GC1! 铜金比', color: '#0284c7', rawFmt: v => (v * 1000).toFixed(3) + '‰' },
-  { key: 'cl_gc', label: 'CL1!/GC1! 油金比', color: '#ea580c', rawFmt: v => (v * 100).toFixed(3) + '%' },
+  { key: 'cl1',   label: 'CL1! 原油',     rawFmt: v => '$' + fmt(v, 2) },
+  { key: 'dxy',   label: 'DXY 美元',      rawFmt: v => fmt(v, 3) },
+  { key: 'us02y', label: 'US02Y 2Y美债',  rawFmt: v => fmt(v, 3) + '%' },
+  { key: 'hg_gc', label: 'HG1!/GC1! 铜金比', rawFmt: v => (v * 1000).toFixed(3) + '‰' },
+  { key: 'cl_gc', label: 'CL1!/GC1! 油金比', rawFmt: v => (v * 100).toFixed(3) + '%' },
 ];
+
+const LS_THEME_KEY = 'dmd_theme_v1';
+const themeMql = (typeof window !== 'undefined' && window.matchMedia)
+  ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+const themeState = {
+  pref: (document.documentElement && document.documentElement.dataset.themePref) || 'auto',
+  resolved: (document.documentElement && document.documentElement.dataset.theme) || 'light',
+};
+
+function getActivePalette() {
+  return getThemePalette(themeState.resolved);
+}
+
+function applyTheme(pref, opts = { persist: true, rerender: true }) {
+  const normalized = (pref === 'light' || pref === 'dark' || pref === 'auto') ? pref : 'auto';
+  const sysDark = !!(themeMql && themeMql.matches);
+  const resolved = resolveThemePreference(normalized, sysDark);
+  const pal = getThemePalette(resolved);
+
+  themeState.pref = normalized;
+  themeState.resolved = resolved;
+
+  const root = document.documentElement;
+  if (root) {
+    root.dataset.theme = resolved;
+    root.dataset.themePref = normalized;
+    root.style.colorScheme = resolved;
+  }
+  const meta = document.getElementById('metaThemeColor');
+  if (meta) meta.setAttribute('content', pal.metaThemeColor);
+
+  if (opts && opts.persist) {
+    try { localStorage.setItem(LS_THEME_KEY, normalized); } catch (_) {}
+  }
+
+  document.querySelectorAll('#themeSwitcher .theme-btn').forEach(btn => {
+    const isAct = btn.dataset.themePref === normalized;
+    btn.classList.toggle('active', isAct);
+    btn.setAttribute('aria-checked', isAct ? 'true' : 'false');
+    btn.setAttribute('tabindex', isAct ? '0' : '-1');
+  });
+
+  if (typeof Chart !== 'undefined') {
+    Chart.defaults.color = pal.tick;
+    Chart.defaults.borderColor = pal.grid;
+  }
+
+  if (opts && opts.rerender) {
+    if (lastData) render(lastData);
+    if (wbHistory) renderWorkbench();
+  }
+}
 
 let charts = [];
 let wbCharts = {};
@@ -643,6 +1255,9 @@ const wbState = {
   syncHover: true,
   expandedQuad: null,
   hoverIdx: null,
+  pointerLocked: false,
+  layoutMetrics: null,
+  lastLayoutState: null,
   currentSlice: null,
   q4Meta: null,
   q4Indexed: null,
@@ -1399,11 +2014,12 @@ function initWorkbenchDateBounds() {
 
 function buildQ4Toggles() {
   const wrap = document.getElementById('q4Toggles');
+  const pal = getActivePalette();
   wrap.innerHTML = '';
   Q4_SERIES_META.forEach(s => {
     const btn = document.createElement('button');
     btn.className = 'wb-sbtn' + (wbState.q4Visible[s.key] ? '' : ' off');
-    btn.innerHTML = `<span class="dot" style="width:8px;height:8px;border-radius:2px;background:${s.color}"></span>${esc(s.label)}`;
+    btn.innerHTML = `<span class="dot" style="width:8px;height:8px;border-radius:2px;background:${pal.q4[s.key]}"></span>${esc(s.label)}`;
     btn.addEventListener('click', () => {
       wbState.q4Visible[s.key] = !wbState.q4Visible[s.key];
       renderWorkbench();
@@ -1468,6 +2084,7 @@ const wbOverlayPlugin = {
     if (!opts) return;
     const { ctx, chartArea, scales } = chart;
     if (!chartArea) return;
+    const pal = getActivePalette();
     const { left, right, top, bottom } = chartArea;
     ctx.save();
 
@@ -1479,7 +2096,7 @@ const wbOverlayPlugin = {
       if (y < top - 1 || y > bottom + 1) return;
       ctx.beginPath();
       ctx.setLineDash(line.dash || [5, 4]);
-      ctx.strokeStyle = line.color || '#3b82f6';
+      ctx.strokeStyle = line.color || pal.refBlue;
       ctx.lineWidth = line.width || 1.2;
       ctx.moveTo(left, y);
       ctx.lineTo(right, y);
@@ -1487,7 +2104,7 @@ const wbOverlayPlugin = {
       if (line.label) {
         ctx.setLineDash([]);
         ctx.font = '600 10px -apple-system, sans-serif';
-        ctx.fillStyle = line.color || '#3b82f6';
+        ctx.fillStyle = line.color || pal.refBlue;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'bottom';
         ctx.fillText(line.label, left + 4, Math.max(top + 11, y - 2));
@@ -1500,7 +2117,7 @@ const wbOverlayPlugin = {
       if (ax >= left && ax <= right) {
         ctx.beginPath();
         ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = '#6366f1';
+        ctx.strokeStyle = pal.anchorLine;
         ctx.lineWidth = 1.2;
         ctx.moveTo(ax, top);
         ctx.lineTo(ax, bottom);
@@ -1509,22 +2126,23 @@ const wbOverlayPlugin = {
     }
 
     // 3. TradingView-style right-axis latest value pills
+    const pillFont = opts.pillFontSize || 9.5;
     (opts.pills || []).forEach(p => {
       if (p.val == null || !Number.isFinite(p.val)) return;
       const yScale = scales[p.axis || 'y'];
       if (!yScale) return;
       const rawY = yScale.getPixelForValue(p.val);
       const py = Math.max(top + 8, Math.min(bottom - 8, rawY));
-      const pillW = Math.max(38, Math.min(54, yScale.width - 4));
-      const xLeft = yScale.left + 2;
+      const pillW = Math.max(32, Math.min(54, yScale.width - 3));
+      const xLeft = yScale.left + 1.5;
       ctx.save();
-      ctx.fillStyle = p.color || '#111827';
+      ctx.fillStyle = p.color || pal.primaryLine;
       ctx.beginPath();
       if (ctx.roundRect) ctx.roundRect(xLeft, py - 7.5, pillW, 15, 3);
       else ctx.rect(xLeft, py - 7.5, pillW, 15);
       ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.font = '600 9.5px -apple-system, sans-serif';
+      ctx.fillStyle = p.textColor || pal.pillText;
+      ctx.font = `600 ${pillFont}px -apple-system, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(p.text, xLeft + pillW / 2, py + 0.5);
@@ -1537,7 +2155,7 @@ const wbOverlayPlugin = {
       if (hx >= left && hx <= right) {
         ctx.beginPath();
         ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+        ctx.strokeStyle = pal.crosshair;
         ctx.lineWidth = 1;
         ctx.moveTo(hx, top);
         ctx.lineTo(hx, bottom);
@@ -1551,6 +2169,7 @@ const wbOverlayPlugin = {
 function updateWorkbenchHuds(idx) {
   const sl = wbState.currentSlice;
   if (!sl || !sl.dates.length) return;
+  const pal = getActivePalette();
   const i = (idx == null || idx < 0 || idx >= sl.dates.length) ? sl.dates.length - 1 : idx;
   const d = sl.dates[i];
   const s = sl.series;
@@ -1573,34 +2192,34 @@ function updateWorkbenchHuds(idx) {
 
   // Q1 HUD
   document.getElementById('hud-q1').innerHTML =
-    `<span class="item"><span class="dot" style="background:#e5989b"></span>PCC <span class="val">${fmt(s.pcc[i], 3)}</span>${deltaStr(s.pcc[i], s.pcc[p], 3)} <span class="raw">EOD</span></span>` +
-    `<span class="item"><span class="dot" style="background:#d63031"></span>EMA21 <span class="val">${fmt(s.pcc_ema21[i], 3)}</span></span>` +
-    `<span class="item"><span class="dot" style="background:#111827"></span>SPX <span class="val">${fmt(s.spx[i], 2)}</span>${pctStr(s.spx[i], s.spx[p])}</span>`;
+    `<span class="item"><span class="dot" style="background:${pal.pcc}"></span>PCC <span class="val">${fmt(s.pcc[i], 3)}</span>${deltaStr(s.pcc[i], s.pcc[p], 3)} <span class="raw">EOD</span></span>` +
+    `<span class="item"><span class="dot" style="background:${pal.ema21}"></span>EMA21 <span class="val">${fmt(s.pcc_ema21[i], 3)}</span></span>` +
+    `<span class="item"><span class="dot" style="background:${pal.primaryLine}"></span>SPX <span class="val">${fmt(s.spx[i], 2)}</span>${pctStr(s.spx[i], s.spx[p])}</span>`;
 
   // Q2a HUD
   const vxV = s.vx1_vx2[i];
-  const vxDot = vxV != null && vxV > 0 ? '#dc2626' : '#2563eb';
+  const vxDot = vxV != null && vxV > 0 ? pal.pos : pal.neg;
   document.getElementById('hud-q2a').innerHTML =
     `<span class="item"><span class="dot" style="background:${vxDot}"></span>VX1!−VX2! <span class="val">${sgn(vxV, 3)}</span>${deltaStr(vxV, s.vx1_vx2[p], 3)}</span>` +
     `<span class="item"><span class="raw">VX1 ${fmt(s.vx1[i], 2)} · ${vxV != null ? (vxV > 0 ? 'Backwardation 恐慌' : 'Contango 常态') : '—'}</span></span>`;
 
   // Q2b HUD
   const clV = s.cl1_cl2[i];
-  const clDot = wbState.zeroColor ? (clV != null && clV >= 0 ? '#dc2626' : '#2563eb') : '#111827';
+  const clDot = wbState.zeroColor ? (clV != null && clV >= 0 ? pal.pos : pal.neg) : pal.primaryLine;
   document.getElementById('hud-q2b').innerHTML =
     `<span class="item"><span class="dot" style="background:${clDot}"></span>CL1!−CL2! <span class="val">${sgn(clV, 2)}</span>${deltaStr(clV, s.cl1_cl2[p], 2)}</span>` +
     `<span class="item"><span class="raw">${clV != null ? (clV > 0 ? '近月升水 (偏紧)' : clV < 0 ? '近月贴水 (偏松)' : '平水') : '—'}</span></span>`;
 
   // Q3a & Q3b HUD
   const spV = s.us10y_us02y[i];
-  const spDot = (wbState.zeroColor && spV != null && spV < 0) ? '#dc2626' : '#7c3aed';
+  const spDot = (wbState.zeroColor && spV != null && spV < 0) ? pal.pos : pal.spread;
   document.getElementById('hud-q3a').innerHTML =
     `<span class="item"><span class="dot" style="background:${spDot}"></span>10Y−2Y <span class="val">${spV != null ? sgn(spV, 3) + '%' : '—'}</span>${deltaStr(spV, s.us10y_us02y[p], 3, '%')}</span>` +
-    `<span class="item"><span class="dot" style="background:#111827"></span>DXY <span class="val">${fmt(s.dxy[i], 3)}</span>${pctStr(s.dxy[i], s.dxy[p])}</span>`;
+    `<span class="item"><span class="dot" style="background:${pal.primaryLine}"></span>DXY <span class="val">${fmt(s.dxy[i], 3)}</span>${pctStr(s.dxy[i], s.dxy[p])}</span>`;
 
   document.getElementById('hud-q3b').innerHTML =
-    `<span class="item"><span class="dot" style="background:#0ea5e9"></span>US10Y <span class="val">${fmt(s.us10y[i], 3)}%</span></span>` +
-    `<span class="item"><span class="dot" style="background:#ef4444"></span>US02Y <span class="val">${fmt(s.us02y[i], 3)}%</span></span>`;
+    `<span class="item"><span class="dot" style="background:${pal.us10y}"></span>US10Y <span class="val">${fmt(s.us10y[i], 3)}%</span></span>` +
+    `<span class="item"><span class="dot" style="background:${pal.us02y}"></span>US02Y <span class="val">${fmt(s.us02y[i], 3)}%</span></span>`;
 
   // Q4 HUD (shows BOTH Indexed-to-100 + delta% AND raw value!)
   const q4Idx = wbState.q4Indexed || {};
@@ -1612,7 +2231,7 @@ function updateWorkbenchHuds(idx) {
       const rv = q4RawMap[m.key] ? q4RawMap[m.key][i] : null;
       const pct = iv != null ? ` (${sgn(iv - 100, 1)}%)` : '';
       const rawTxt = (rv != null && Number.isFinite(rv)) ? m.rawFmt(rv) : '—';
-      return `<span class="item"><span class="dot" style="background:${m.color}"></span>${esc(m.label.split(' ')[0])} <span class="val">${fmt(iv, 2)}</span><span class="raw">${pct} · ${rawTxt}</span></span>`;
+      return `<span class="item"><span class="dot" style="background:${pal.q4[m.key]}"></span>${esc(m.label.split(' ')[0])} <span class="val">${fmt(iv, 2)}</span><span class="raw">${pct} · ${rawTxt}</span></span>`;
     }).join('');
 }
 
@@ -1631,64 +2250,165 @@ function scheduleCrosshairRedraw(idx) {
   });
 }
 
+function resolveIdxFromEvent(canvas, chartKey, ev, clampToPlot = false) {
+  const sl = wbState.currentSlice;
+  if (!sl || !sl.dates.length) return null;
+  const ch = wbCharts[chartKey];
+  const rect = canvas.getBoundingClientRect();
+  const px = ev.clientX - rect.left;
+  if (ch && ch.scales && ch.scales.x && ch.chartArea) {
+    const left = ch.chartArea.left, right = ch.chartArea.right;
+    if (!clampToPlot && (px < left || px > right)) return null;
+    const clampedPx = Math.max(left, Math.min(right, px));
+    const rawX = ch.scales.x.getValueForPixel(clampedPx);
+    return Math.max(0, Math.min(sl.dates.length - 1, Math.round(rawX)));
+  }
+  const b = canvas._wbBounds || { pL: 10, pR: 58 };
+  const plotLeft = b.pL, plotRight = Math.max(plotLeft + 1, rect.width - b.pR);
+  if (!clampToPlot && (px < plotLeft || px > plotRight)) return null;
+  const frac = Math.max(0, Math.min(1, (px - plotLeft) / Math.max(1, plotRight - plotLeft)));
+  return Math.round(frac * (sl.dates.length - 1));
+}
+
 function attachWorkbenchPointer(canvas, chartKey, onClickIdx) {
+  if (!canvas || canvas._wbPointerAttached) return;
+  canvas._wbPointerAttached = true;
+  if (typeof canvas._lastTouchTapHandled !== 'number') canvas._lastTouchTapHandled = 0;
+  let active = null;
+
+  canvas.onpointerdown = (ev) => {
+    if (ev.pointerType === 'mouse') return;
+    const idx = resolveIdxFromEvent(canvas, chartKey, ev, false);
+    if (idx == null) return;
+    active = {
+      id: ev.pointerId,
+      startX: ev.clientX,
+      startY: ev.clientY,
+      scrubbing: false,
+      verticalScroll: false,
+      moved: false,
+      wasLockedIdx: wbState.pointerLocked ? wbState.hoverIdx : null,
+      lastIdx: idx,
+    };
+  };
+
   canvas.onpointermove = (ev) => {
-    const sl = wbState.currentSlice;
-    if (!sl || !sl.dates.length) return;
-    const ch = wbCharts[chartKey];
-    let idx = null;
-    if (ch && ch.scales && ch.scales.x && ch.chartArea) {
-      const rect = canvas.getBoundingClientRect();
-      const px = ev.clientX - rect.left;
-      if (px < ch.chartArea.left || px > ch.chartArea.right) {
+    if (ev.pointerType === 'mouse') {
+      wbState.pointerLocked = false;
+      const idx = resolveIdxFromEvent(canvas, chartKey, ev, false);
+      if (idx == null) {
         if (wbState.hoverIdx !== null) scheduleCrosshairRedraw(null);
         return;
       }
-      const rawX = ch.scales.x.getValueForPixel(px);
-      idx = Math.max(0, Math.min(sl.dates.length - 1, Math.round(rawX)));
-    } else {
-      const rect = canvas.getBoundingClientRect();
-      const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left - 10) / Math.max(1, rect.width - 74)));
-      idx = Math.round(frac * (sl.dates.length - 1));
+      if (idx !== wbState.hoverIdx) scheduleCrosshairRedraw(idx);
+      return;
     }
-    if (idx !== wbState.hoverIdx) scheduleCrosshairRedraw(idx);
+    if (!active || ev.pointerId !== active.id) return;
+    const dx = Math.abs(ev.clientX - active.startX);
+    const dy = Math.abs(ev.clientY - active.startY);
+    if (dx > 6 || dy > 6) active.moved = true;
+    if (!active.scrubbing && !active.verticalScroll) {
+      if (dy > 6 && dy >= dx) {
+        active.verticalScroll = true;
+      } else if (dx > 6 && dx > dy) {
+        active.scrubbing = true;
+        wbState.pointerLocked = true;
+        try { if (canvas.setPointerCapture) canvas.setPointerCapture(ev.pointerId); } catch (_) {}
+      }
+    }
+    if (active.scrubbing) {
+      const idx = resolveIdxFromEvent(canvas, chartKey, ev, true);
+      if (idx != null) {
+        active.lastIdx = idx;
+        if (idx !== wbState.hoverIdx) scheduleCrosshairRedraw(idx);
+      }
+    }
   };
-  canvas.onpointerleave = () => {
-    if (wbState.hoverIdx !== null) scheduleCrosshairRedraw(null);
+
+  const finishPointer = (ev, isCancel) => {
+    if (!active || ev.pointerId !== active.id) return;
+    const cur = active;
+    active = null;
+    try {
+      if (cur.scrubbing && canvas.hasPointerCapture && canvas.hasPointerCapture(ev.pointerId)) {
+        canvas.releasePointerCapture(ev.pointerId);
+      }
+    } catch (_) {}
+    if (isCancel) return;
+    if (!cur.scrubbing && !cur.moved) {
+      canvas._lastTouchTapHandled = Date.now();
+      const idx = resolveIdxFromEvent(canvas, chartKey, ev, false);
+      const tapIdx = idx != null ? idx : cur.lastIdx;
+      if (onClickIdx && tapIdx != null) {
+        wbState.pointerLocked = true;
+        wbState.hoverIdx = tapIdx;
+        onClickIdx(tapIdx);
+      } else if (cur.wasLockedIdx != null && tapIdx != null && Math.abs(cur.wasLockedIdx - tapIdx) <= 2) {
+        wbState.pointerLocked = false;
+        scheduleCrosshairRedraw(null);
+      } else if (tapIdx != null) {
+        wbState.pointerLocked = true;
+        scheduleCrosshairRedraw(tapIdx);
+      }
+    } else if (cur.scrubbing) {
+      canvas._lastTouchTapHandled = Date.now();
+      wbState.pointerLocked = true;
+    }
   };
+
+  canvas.onpointerup = (ev) => finishPointer(ev, false);
+  canvas.onpointercancel = (ev) => finishPointer(ev, true);
+
+  canvas.onpointerleave = (ev) => {
+    if (ev.pointerType === 'mouse' && !wbState.pointerLocked && wbState.hoverIdx !== null) {
+      scheduleCrosshairRedraw(null);
+    }
+  };
+
   if (onClickIdx) {
     canvas.onclick = (ev) => {
-      const sl = wbState.currentSlice;
-      if (!sl || !sl.dates.length) return;
-      const ch = wbCharts[chartKey];
-      let idx = null;
-      if (ch && ch.scales && ch.scales.x && ch.chartArea) {
-        const rect = canvas.getBoundingClientRect();
-        const px = ev.clientX - rect.left;
-        if (px < ch.chartArea.left || px > ch.chartArea.right) return;
-        idx = Math.max(0, Math.min(sl.dates.length - 1, Math.round(ch.scales.x.getValueForPixel(px))));
-      } else {
-        const rect = canvas.getBoundingClientRect();
-        const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left - 10) / Math.max(1, rect.width - 74)));
-        idx = Math.round(frac * (sl.dates.length - 1));
-      }
+      if (Date.now() - (canvas._lastTouchTapHandled || 0) < 450) return;
+      const idx = resolveIdxFromEvent(canvas, chartKey, ev, false);
       if (idx != null) onClickIdx(idx);
     };
+  } else {
+    canvas.onclick = null;
   }
 }
 
-function makeLinearXScale(dates, showTicks) {
+function ensureWorkbenchPointersAttached() {
+  attachWorkbenchPointer(document.getElementById('wbQ1'), 'q1');
+  attachWorkbenchPointer(document.getElementById('wbQ2a'), 'q2a');
+  attachWorkbenchPointer(document.getElementById('wbQ2b'), 'q2b');
+  attachWorkbenchPointer(document.getElementById('wbQ3a'), 'q3a');
+  attachWorkbenchPointer(document.getElementById('wbQ3b'), 'q3b');
+  attachWorkbenchPointer(document.getElementById('wbQ4'), 'q4', (clickedIdx) => {
+    const sl = wbState.currentSlice;
+    const chosenDate = sl && sl.dates ? sl.dates[clickedIdx] : null;
+    if (!chosenDate) return;
+    wbState.q4Mode = 'fixed';
+    wbState.q4FixedDate = chosenDate;
+    document.getElementById('wbAnchorDate').value = chosenDate;
+    syncQ4ModeButtons();
+    renderWorkbench();
+  });
+}
+
+function makeLinearXScale(dates, showTicks, m, pal) {
   const n = Math.max(1, dates.length);
+  const metrics = m || getWorkbenchLayoutMetrics(window.innerWidth, window.innerHeight, !!wbState.expandedQuad);
+  const p = pal || getActivePalette();
   return {
     type: 'linear',
     min: 0,
     max: Math.max(1, n - 1),
-    grid: { color: '#f1f3f7', drawTicks: showTicks },
+    border: { color: p.axisBorder },
+    grid: { color: p.grid, drawTicks: showTicks },
     ticks: {
       display: showTicks,
-      maxTicksLimit: 7,
-      color: '#7c8798',
-      font: { size: 10.5 },
+      maxTicksLimit: metrics.ticks.xMaxTicks,
+      color: p.tickMuted,
+      font: { size: metrics.ticks.fontSize },
       callback(v) {
         const i = Math.round(v);
         if (i < 0 || i >= dates.length) return '';
@@ -1699,17 +2419,19 @@ function makeLinearXScale(dates, showTicks) {
   };
 }
 
-function makeRightYScale(id, opts = {}) {
+function makeRightYScale(id, opts = {}, pal) {
+  const p = pal || getActivePalette();
   return {
     type: 'linear',
     position: 'right',
     weight: opts.weight || 1,
-    grid: { drawOnChartArea: opts.grid !== false, color: '#f1f3f7' },
+    border: { color: p.axisBorder },
+    grid: { drawOnChartArea: opts.grid !== false, color: p.grid },
     afterFit(scale) { scale.width = opts.width || 60; },
     ticks: {
       maxTicksLimit: opts.maxTicks || 6,
-      color: opts.color || '#64748b',
-      font: { size: 10.5 },
+      color: opts.color || p.tick,
+      font: { size: opts.fontSize || 10.5 },
       callback: opts.fmt || (v => Number(v).toFixed(opts.dec ?? 2)),
     },
   };
@@ -1724,9 +2446,39 @@ function toXY(arr) {
   return out;
 }
 
+function currentPostureKey() {
+  const p = (typeof navigator !== 'undefined' && navigator.devicePosture && navigator.devicePosture.type)
+    ? navigator.devicePosture.type : 'continuous';
+  const hMq = (typeof window !== 'undefined' && window.matchMedia) ? window.matchMedia('(horizontal-viewport-segments: 2)') : null;
+  const vMq = (typeof window !== 'undefined' && window.matchMedia) ? window.matchMedia('(vertical-viewport-segments: 2)') : null;
+  const hSeg = (hMq && hMq.matches) ? 'h2' : 'h1';
+  const vSeg = (vMq && vMq.matches) ? 'v2' : 'v1';
+  return `${p}:${hSeg}:${vSeg}`;
+}
+
+function applyExpandedQuadHeights(gridEl, m) {
+  if (!gridEl) return;
+  if (m && m.isExpanded) {
+    gridEl.style.setProperty('--wb-exp-full', m.heights.full + 'px');
+    gridEl.style.setProperty('--wb-exp-q4', m.heights.q4 + 'px');
+    gridEl.style.setProperty('--wb-exp-top', m.heights.top + 'px');
+    gridEl.style.setProperty('--wb-exp-bot', m.heights.bot + 'px');
+    gridEl.style.setProperty('--wb-exp-q3top', m.heights.q3top + 'px');
+    gridEl.style.setProperty('--wb-exp-q3bot', m.heights.q3bot + 'px');
+  } else {
+    ['--wb-exp-full', '--wb-exp-q4', '--wb-exp-top', '--wb-exp-bot', '--wb-exp-q3top', '--wb-exp-q3bot']
+      .forEach(prop => gridEl.style.removeProperty(prop));
+  }
+}
+
 function renderWorkbench() {
   if (!wbHistory || !wbHistory.dates || !wbHistory.dates.length) return;
   destroyWorkbenchCharts();
+
+  const pal = getActivePalette();
+  const m = getWorkbenchLayoutMetrics(window.innerWidth, window.innerHeight, !!wbState.expandedQuad);
+  wbState.layoutMetrics = m;
+  wbState.lastLayoutState = makeLayoutState(window.innerWidth, window.innerHeight, m, currentPostureKey());
 
   const sl = sliceHistoryRange(wbHistory, wbState.range);
   wbState.currentSlice = sl;
@@ -1761,9 +2513,10 @@ function renderWorkbench() {
   document.getElementById('q4AnchorInfo').textContent = anchorText;
   buildQ4Toggles();
 
-  // Apply expanded quadrant visibility
+  // Apply expanded quadrant visibility & responsive expanded heights before Chart.js measures
   const gridEl = document.getElementById('wbGrid');
   gridEl.classList.toggle('expanded-mode', !!wbState.expandedQuad);
+  applyExpandedQuadHeights(gridEl, m);
   ['q1', 'q2', 'q3', 'q4'].forEach(q => {
     const el = document.getElementById('quad-' + q);
     el.classList.toggle('hidden', !!wbState.expandedQuad && wbState.expandedQuad !== q);
@@ -1771,6 +2524,7 @@ function renderWorkbench() {
   });
 
   if (typeof Chart === 'undefined') {
+    ensureWorkbenchPointersAttached();
     renderWorkbenchFallbackCanvases();
     updateWorkbenchHuds(wbState.hoverIdx);
     return;
@@ -1787,7 +2541,7 @@ function renderWorkbench() {
     plugins: {
       legend: { display: false },
       tooltip: { enabled: false }, // Driven cleanly by top-left synchronized HUD (zero overlap!)
-      wbOverlay: overlayOpts || {},
+      wbOverlay: Object.assign({ pillFontSize: m.ticks.pillFontSize }, overlayOpts || {}),
     },
     scales,
   });
@@ -1804,20 +2558,20 @@ function renderWorkbench() {
     plugins: [wbOverlayPlugin],
     data: {
       datasets: [
-        { label: 'PCC', data: toXY(s.pcc), yAxisID: 'yA', borderColor: '#e5989b', borderWidth: 1.15, spanGaps: true },
-        { label: 'EMA21', data: toXY(s.pcc_ema21), yAxisID: 'yA', borderColor: '#d63031', borderWidth: 2.0, spanGaps: true },
-        { label: 'SPX', data: toXY(s.spx), yAxisID: 'yB', borderColor: '#111827', borderWidth: 1.8, spanGaps: true },
+        { label: 'PCC', data: toXY(s.pcc), yAxisID: 'yA', borderColor: pal.pcc, borderWidth: 1.15, spanGaps: true },
+        { label: 'EMA21', data: toXY(s.pcc_ema21), yAxisID: 'yA', borderColor: pal.ema21, borderWidth: 2.0, spanGaps: true },
+        { label: 'SPX', data: toXY(s.spx), yAxisID: 'yB', borderColor: pal.primaryLine, borderWidth: 1.8, spanGaps: true },
       ],
     },
     options: baseOpts({
-      x: makeLinearXScale(dates, true),
-      yA: makeRightYScale('yA', { weight: 1, width: 50, dec: 2, color: '#c0392b', grid: false }),
-      yB: makeRightYScale('yB', { weight: 2, width: 60, dec: 0, color: '#111827', fmt: v => Number(v).toLocaleString('en-US', {maximumFractionDigits: 0}) }),
+      x: makeLinearXScale(dates, true, m, pal),
+      yA: makeRightYScale('yA', { weight: 1, width: m.axes.q1YA, dec: 2, maxTicks: m.ticks.yFull, fontSize: m.ticks.fontSize, color: pal.pccAxis, grid: false }, pal),
+      yB: makeRightYScale('yB', { weight: 2, width: m.axes.q1YB, dec: 0, maxTicks: m.ticks.yFull, fontSize: m.ticks.fontSize, color: pal.primaryLine, fmt: v => Number(v).toLocaleString('en-US', {maximumFractionDigits: 0}) }, pal),
     }, {
       pills: [
-        { axis: 'yA', val: lastEma, text: fmt(lastEma, 3), color: '#d63031' },
-        { axis: 'yA', val: lastPcc, text: fmt(lastPcc, 3), color: '#c97b84' },
-        { axis: 'yB', val: lastSpx, text: fmt(lastSpx, 0), color: '#111827' },
+        { axis: 'yA', val: lastEma, text: fmt(lastEma, 3), color: pal.ema21 },
+        { axis: 'yA', val: lastPcc, text: fmt(lastPcc, 3), color: pal.pccPill },
+        { axis: 'yB', val: lastSpx, text: fmt(lastSpx, 0), color: pal.primaryLine },
       ],
     }),
   });
@@ -1829,16 +2583,16 @@ function renderWorkbench() {
     plugins: [wbOverlayPlugin],
     data: {
       datasets: [
-        { label: 'VX>0', data: vxSplit.pos, yAxisID: 'y', borderColor: '#dc2626', backgroundColor: 'rgba(220,38,38,0.13)', borderWidth: 1.4, fill: { target: { value: 0 } }, spanGaps: false },
-        { label: 'VX<=0', data: vxSplit.neg, yAxisID: 'y', borderColor: '#2563eb', backgroundColor: 'rgba(37,99,235,0.10)', borderWidth: 1.4, fill: { target: { value: 0 } }, spanGaps: false },
+        { label: 'VX>0', data: vxSplit.pos, yAxisID: 'y', borderColor: pal.pos, backgroundColor: pal.posFill, borderWidth: 1.4, fill: { target: { value: 0 } }, spanGaps: false },
+        { label: 'VX<=0', data: vxSplit.neg, yAxisID: 'y', borderColor: pal.neg, backgroundColor: pal.negFill, borderWidth: 1.4, fill: { target: { value: 0 } }, spanGaps: false },
       ],
     },
     options: baseOpts({
-      x: makeLinearXScale(dates, false),
-      y: makeRightYScale('y', { width: 58, dec: 2, maxTicks: 5 }),
+      x: makeLinearXScale(dates, false, m, pal),
+      y: makeRightYScale('y', { width: m.axes.q2aY, dec: 2, maxTicks: m.ticks.ySplit, fontSize: m.ticks.fontSize }, pal),
     }, {
-      hLines: [{ value: 0, color: '#2563eb', dash: [5, 4], label: '0.000' }],
-      pills: [{ axis: 'y', val: lastVx, text: sgn(lastVx, 2), color: (lastVx != null && lastVx > 0) ? '#dc2626' : '#2563eb' }],
+      hLines: [{ value: 0, color: pal.neg, dash: [5, 4], label: '0.000' }],
+      pills: [{ axis: 'y', val: lastVx, text: sgn(lastVx, 2), color: (lastVx != null && lastVx > 0) ? pal.pos : pal.neg }],
     }),
   });
 
@@ -1847,12 +2601,12 @@ function renderWorkbench() {
   if (wbState.zeroColor) {
     const clSplit = splitBaseline(s.cl1_cl2, 0);
     clDatasets = [
-      { label: 'CL>0', data: clSplit.pos, yAxisID: 'y', borderColor: '#dc2626', backgroundColor: 'rgba(220,38,38,0.11)', borderWidth: 1.5, fill: { target: { value: 0 } }, spanGaps: false },
-      { label: 'CL<=0', data: clSplit.neg, yAxisID: 'y', borderColor: '#2563eb', backgroundColor: 'rgba(37,99,235,0.11)', borderWidth: 1.5, fill: { target: { value: 0 } }, spanGaps: false },
+      { label: 'CL>0', data: clSplit.pos, yAxisID: 'y', borderColor: pal.pos, backgroundColor: pal.posFillSoft, borderWidth: 1.5, fill: { target: { value: 0 } }, spanGaps: false },
+      { label: 'CL<=0', data: clSplit.neg, yAxisID: 'y', borderColor: pal.neg, backgroundColor: pal.negFillSoft, borderWidth: 1.5, fill: { target: { value: 0 } }, spanGaps: false },
     ];
   } else {
     clDatasets = [
-      { label: 'CL1!-CL2!', data: toXY(s.cl1_cl2), yAxisID: 'y', borderColor: '#111827', borderWidth: 1.5, spanGaps: false },
+      { label: 'CL1!-CL2!', data: toXY(s.cl1_cl2), yAxisID: 'y', borderColor: pal.primaryLine, borderWidth: 1.5, spanGaps: false },
     ];
   }
   wbCharts.q2b = new Chart(document.getElementById('wbQ2b'), {
@@ -1860,11 +2614,11 @@ function renderWorkbench() {
     plugins: [wbOverlayPlugin],
     data: { datasets: clDatasets },
     options: baseOpts({
-      x: makeLinearXScale(dates, true),
-      y: makeRightYScale('y', { width: 58, dec: 2, maxTicks: 5 }),
+      x: makeLinearXScale(dates, true, m, pal),
+      y: makeRightYScale('y', { width: m.axes.q2bY, dec: 2, maxTicks: m.ticks.ySplit, fontSize: m.ticks.fontSize }, pal),
     }, {
-      hLines: [{ value: 0, color: '#64748b', dash: [5, 4], label: '0.00' }],
-      pills: [{ axis: 'y', val: lastClSp, text: sgn(lastClSp, 2), color: wbState.zeroColor ? ((lastClSp != null && lastClSp >= 0) ? '#dc2626' : '#2563eb') : '#111827' }],
+      hLines: [{ value: 0, color: pal.refNeutral, dash: [5, 4], label: '0.00' }],
+      pills: [{ axis: 'y', val: lastClSp, text: sgn(lastClSp, 2), color: wbState.zeroColor ? ((lastClSp != null && lastClSp >= 0) ? pal.pos : pal.neg) : pal.primaryLine }],
     }),
   });
 
@@ -1873,12 +2627,12 @@ function renderWorkbench() {
   if (wbState.zeroColor) {
     const spSplit = splitBaseline(s.us10y_us02y, 0);
     q3aSpreadDs = [
-      { label: '10Y-2Y>=0', data: spSplit.pos, yAxisID: 'yA', borderColor: '#7c3aed', backgroundColor: 'rgba(124,58,237,0.08)', borderWidth: 1.5, fill: { target: { value: 0 } }, spanGaps: false },
-      { label: '10Y-2Y<0', data: spSplit.neg, yAxisID: 'yA', borderColor: '#dc2626', backgroundColor: 'rgba(220,38,38,0.13)', borderWidth: 1.5, fill: { target: { value: 0 } }, spanGaps: false },
+      { label: '10Y-2Y>=0', data: spSplit.pos, yAxisID: 'yA', borderColor: pal.spread, backgroundColor: pal.spreadFill, borderWidth: 1.5, fill: { target: { value: 0 } }, spanGaps: false },
+      { label: '10Y-2Y<0', data: spSplit.neg, yAxisID: 'yA', borderColor: pal.pos, backgroundColor: pal.posFill, borderWidth: 1.5, fill: { target: { value: 0 } }, spanGaps: false },
     ];
   } else {
     q3aSpreadDs = [
-      { label: '10Y-2Y', data: toXY(s.us10y_us02y), yAxisID: 'yA', borderColor: '#7c3aed', borderWidth: 1.5, spanGaps: true },
+      { label: '10Y-2Y', data: toXY(s.us10y_us02y), yAxisID: 'yA', borderColor: pal.spread, borderWidth: 1.5, spanGaps: true },
     ];
   }
   wbCharts.q3a = new Chart(document.getElementById('wbQ3a'), {
@@ -1887,59 +2641,59 @@ function renderWorkbench() {
     data: {
       datasets: [
         ...q3aSpreadDs,
-        { label: 'DXY', data: toXY(s.dxy), yAxisID: 'yB', borderColor: '#111827', borderWidth: 1.6, spanGaps: true },
+        { label: 'DXY', data: toXY(s.dxy), yAxisID: 'yB', borderColor: pal.primaryLine, borderWidth: 1.6, spanGaps: true },
       ],
     },
     options: baseOpts({
-      x: makeLinearXScale(dates, false),
-      yA: makeRightYScale('yA', { weight: 1, width: 52, color: '#7c3aed', grid: false, maxTicks: 5, fmt: v => Number(v).toFixed(2) + '%' }),
-      yB: makeRightYScale('yB', { weight: 2, width: 56, color: '#111827', maxTicks: 5, dec: 1 }),
+      x: makeLinearXScale(dates, false, m, pal),
+      yA: makeRightYScale('yA', { weight: 1, width: m.axes.q3aYA, color: pal.spread, grid: false, maxTicks: m.ticks.ySplit, fontSize: m.ticks.fontSize, fmt: v => Number(v).toFixed(2) + '%' }, pal),
+      yB: makeRightYScale('yB', { weight: 2, width: m.axes.q3aYB, color: pal.primaryLine, maxTicks: m.ticks.ySplit, fontSize: m.ticks.fontSize, dec: 1 }, pal),
     }, {
-      hLines: [{ value: 0, axis: 'yA', color: '#7c3aed', dash: [5, 4], label: '0.000%' }],
+      hLines: [{ value: 0, axis: 'yA', color: pal.spread, dash: [5, 4], label: '0.000%' }],
       pills: [
-        { axis: 'yA', val: lastSpY, text: (lastSpY != null ? lastSpY.toFixed(2) + '%' : ''), color: (wbState.zeroColor && lastSpY != null && lastSpY < 0) ? '#dc2626' : '#7c3aed' },
-        { axis: 'yB', val: lastDxy, text: fmt(lastDxy, 2), color: '#111827' },
+        { axis: 'yA', val: lastSpY, text: (lastSpY != null ? lastSpY.toFixed(2) + '%' : ''), color: (wbState.zeroColor && lastSpY != null && lastSpY < 0) ? pal.pos : pal.spread },
+        { axis: 'yB', val: lastDxy, text: fmt(lastDxy, 2), color: pal.primaryLine },
       ],
     }),
   });
 
-  // --- Q3b: US10Y & US02Y shared % right axis (width matched to Q3a combined right axes!) ---
+  // --- Q3b: US10Y & US02Y shared % right axis (width strictly matched to Q3a combined right axes!) ---
   wbCharts.q3b = new Chart(document.getElementById('wbQ3b'), {
     type: 'line',
     plugins: [wbOverlayPlugin],
     data: {
       datasets: [
-        { label: 'US10Y', data: toXY(s.us10y), yAxisID: 'y', borderColor: '#0ea5e9', borderWidth: 1.6, spanGaps: true },
-        { label: 'US02Y', data: toXY(s.us02y), yAxisID: 'y', borderColor: '#ef4444', borderWidth: 1.6, spanGaps: true },
+        { label: 'US10Y', data: toXY(s.us10y), yAxisID: 'y', borderColor: pal.us10y, borderWidth: 1.6, spanGaps: true },
+        { label: 'US02Y', data: toXY(s.us02y), yAxisID: 'y', borderColor: pal.us02y, borderWidth: 1.6, spanGaps: true },
       ],
     },
     options: baseOpts({
-      x: makeLinearXScale(dates, true),
-      y: makeRightYScale('y', { width: 108, maxTicks: 4, fmt: v => Number(v).toFixed(2) + '%' }),
+      x: makeLinearXScale(dates, true, m, pal),
+      y: makeRightYScale('y', { width: m.axes.q3bY, maxTicks: m.ticks.yQ3b, fontSize: m.ticks.fontSize, fmt: v => Number(v).toFixed(2) + '%' }, pal),
     }, {
       pills: [
-        { axis: 'y', val: lastY10, text: fmt(lastY10, 2) + '%', color: '#0ea5e9' },
-        { axis: 'y', val: lastY2,  text: fmt(lastY2, 2) + '%',  color: '#ef4444' },
+        { axis: 'y', val: lastY10, text: fmt(lastY10, 2) + '%', color: pal.us10y },
+        { axis: 'y', val: lastY2,  text: fmt(lastY2, 2) + '%',  color: pal.us02y },
       ],
     }),
   });
 
   // --- Q4: Indexed-to-100 Cross-Asset ---
   const q4Datasets = Q4_SERIES_META
-    .filter(m => wbState.q4Visible[m.key])
-    .map(m => ({
-      label: m.label,
-      data: toXY(wbState.q4Indexed[m.key] || []),
+    .filter(meta => wbState.q4Visible[meta.key])
+    .map(meta => ({
+      label: meta.label,
+      data: toXY(wbState.q4Indexed[meta.key] || []),
       yAxisID: 'y',
-      borderColor: m.color,
-      borderWidth: m.key === 'cl1' ? 1.85 : 1.45,
+      borderColor: pal.q4[meta.key],
+      borderWidth: meta.key === 'cl1' ? 1.85 : 1.45,
       spanGaps: true,
     }));
   const q4Pills = Q4_SERIES_META
-    .filter(m => wbState.q4Visible[m.key])
-    .map(m => {
-      const lv = lastOf(wbState.q4Indexed[m.key]);
-      return { axis: 'y', val: lv, text: fmt(lv, 1), color: m.color };
+    .filter(meta => wbState.q4Visible[meta.key])
+    .map(meta => {
+      const lv = lastOf(wbState.q4Indexed[meta.key]);
+      return { axis: 'y', val: lv, text: fmt(lv, 1), color: pal.q4[meta.key] };
     });
   const anchorSliceIdx = (q4Res.meta.mode === 'fixed' && q4Res.meta.resolvedSliceIdx >= 0 && q4Res.meta.resolvedSliceIdx < dates.length)
     ? q4Res.meta.resolvedSliceIdx : null;
@@ -1949,30 +2703,17 @@ function renderWorkbench() {
     plugins: [wbOverlayPlugin],
     data: { datasets: q4Datasets },
     options: baseOpts({
-      x: makeLinearXScale(dates, true),
-      y: makeRightYScale('y', { width: 58, dec: 1, maxTicks: 6 }),
+      x: makeLinearXScale(dates, true, m, pal),
+      y: makeRightYScale('y', { width: m.axes.q4Y, dec: 1, maxTicks: m.ticks.yFull, fontSize: m.ticks.fontSize }, pal),
     }, {
-      hLines: [{ value: 100, color: '#64748b', dash: [5, 4], label: '100.0' }],
+      hLines: [{ value: 100, color: pal.refNeutral, dash: [5, 4], label: '100.0' }],
       anchorIdx: anchorSliceIdx,
       pills: q4Pills,
     }),
   });
 
-  // Attach synchronized pointer handlers across all 6 panes + click-to-anchor on Q4
-  attachWorkbenchPointer(document.getElementById('wbQ1'), 'q1');
-  attachWorkbenchPointer(document.getElementById('wbQ2a'), 'q2a');
-  attachWorkbenchPointer(document.getElementById('wbQ2b'), 'q2b');
-  attachWorkbenchPointer(document.getElementById('wbQ3a'), 'q3a');
-  attachWorkbenchPointer(document.getElementById('wbQ3b'), 'q3b');
-  attachWorkbenchPointer(document.getElementById('wbQ4'), 'q4', (clickedIdx) => {
-    const chosenDate = dates[clickedIdx];
-    if (!chosenDate) return;
-    wbState.q4Mode = 'fixed';
-    wbState.q4FixedDate = chosenDate;
-    document.getElementById('wbAnchorDate').value = chosenDate;
-    syncQ4ModeButtons();
-    renderWorkbench();
-  });
+  // Attach synchronized pointer handlers once across all 6 panes + click-to-anchor on Q4
+  ensureWorkbenchPointersAttached();
 
   updateWorkbenchHuds(wbState.hoverIdx);
 }
@@ -1980,9 +2721,10 @@ function renderWorkbench() {
 // Offline Canvas 2D fallback renderer (100% parity when Chart.js CDN is unavailable)
 function drawWbFallbackPane(canvas, dates, seriesSpecs, opts = {}) {
   if (!canvas || typeof canvas.getContext !== 'function' || !dates.length) return;
+  const pal = getActivePalette();
   const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { width: 520, height: 180 };
-  const w = Math.max(240, Math.round(rect.width || 520));
-  const h = Math.max(120, Math.round(rect.height || 180));
+  const w = Math.max(220, Math.round(rect.width || 520));
+  const h = Math.max(100, Math.round(rect.height || 180));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = w * dpr;
   canvas.height = h * dpr;
@@ -1991,8 +2733,13 @@ function drawWbFallbackPane(canvas, dates, seriesSpecs, opts = {}) {
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, w, h);
 
-  const pL = 14, pR = opts.padRight || (opts.dualAxis ? 108 : 62), pT = 10, pB = opts.showX ? 22 : 8;
-  const pw = w - pL - pR, ph = h - pT - pB;
+  const pL = opts.padLeft ?? 14;
+  const pR = opts.padRight || (opts.dualAxis ? 108 : 58);
+  const secW = opts.secWidth ?? 52;
+  const pT = 10, pB = opts.showX ? 22 : 8;
+  const pw = Math.max(1, w - pL - pR), ph = Math.max(1, h - pT - pB);
+  canvas._wbBounds = { pL, pR };
+
   const n = Math.max(1, dates.length);
   const xAt = x => pL + (n === 1 ? pw / 2 : (x / (n - 1)) * pw);
 
@@ -2014,27 +2761,34 @@ function drawWbFallbackPane(canvas, dates, seriesSpecs, opts = {}) {
   const yAtMain = v => pT + (1 - (v - bMain[0]) / (bMain[1] - bMain[0])) * ph;
   const yAtSec = v => bSec ? pT + (1 - (v - bSec[0]) / (bSec[1] - bSec[0])) * ph : yAtMain(v);
 
-  ctx.font = '10.5px -apple-system, sans-serif';
+  const tickFont = opts.tickFontSize || 10.5;
+  const pillFont = opts.pillFontSize || 9.5;
+  const ySteps = Math.max(2, (opts.yTicks || 5) - 1);
+
+  ctx.font = `${tickFont}px -apple-system, sans-serif`;
   // Grid + right Y ticks
-  ctx.strokeStyle = '#eef1f5'; ctx.fillStyle = '#64748b'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  for (let s = 0; s <= 4; s++) {
-    const v = bMain[0] + (bMain[1] - bMain[0]) * (s / 4);
+  ctx.strokeStyle = pal.grid; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  for (let s = 0; s <= ySteps; s++) {
+    const v = bMain[0] + (bMain[1] - bMain[0]) * (s / ySteps);
     const y = yAtMain(v);
     ctx.beginPath(); ctx.moveTo(pL, y); ctx.lineTo(w - pR, y); ctx.stroke();
+    ctx.fillStyle = opts.mainColor || pal.tick;
     const mainTxt = opts.fmtMain ? opts.fmtMain(v) : v.toFixed(opts.dec ?? 2);
-    ctx.fillText(mainTxt, w - pR + (opts.dualAxis ? 54 : 6), y);
+    ctx.fillText(mainTxt, w - pR + (opts.dualAxis ? (secW + 2) : 6), y);
     if (bSec) {
-      const vs = bSec[0] + (bSec[1] - bSec[0]) * (s / 4);
-      ctx.fillStyle = opts.secColor || '#7c3aed';
+      const vs = bSec[0] + (bSec[1] - bSec[0]) * (s / ySteps);
+      ctx.fillStyle = opts.secColor || pal.spread;
       const secTxt = opts.fmtSec ? opts.fmtSec(vs) : vs.toFixed(opts.secDec ?? 2);
       ctx.fillText(secTxt, w - pR + 4, y);
-      ctx.fillStyle = '#64748b';
     }
   }
+  // Axis divider border
+  ctx.strokeStyle = pal.axisBorder;
+  ctx.beginPath(); ctx.moveTo(w - pR, pT); ctx.lineTo(w - pR, h - pB); ctx.stroke();
   // X ticks (edge-aligned to prevent clipping)
   if (opts.showX) {
-    ctx.textBaseline = 'top'; ctx.fillStyle = '#7c8798';
-    const cnt = Math.min(6, n);
+    ctx.textBaseline = 'top'; ctx.fillStyle = pal.tickMuted;
+    const cnt = Math.min(opts.xMaxTicks || 6, n);
     for (let k = 0; k < cnt; k++) {
       const idx = cnt === 1 ? 0 : Math.round(k * (n - 1) / (cnt - 1));
       ctx.textAlign = k === 0 ? 'left' : (k === cnt - 1 ? 'right' : 'center');
@@ -2044,11 +2798,11 @@ function drawWbFallbackPane(canvas, dates, seriesSpecs, opts = {}) {
   // Reference line + label
   if (opts.hLine != null) {
     const hy = (opts.hLineAxis === 'yA' ? yAtSec : yAtMain)(opts.hLine);
-    ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = opts.hColor || '#3b82f6'; ctx.lineWidth = 1.2;
+    ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = opts.hColor || pal.refBlue; ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.moveTo(pL, hy); ctx.lineTo(w - pR, hy); ctx.stroke();
     if (opts.hLabel) {
       ctx.setLineDash([]); ctx.font = '600 10px -apple-system, sans-serif';
-      ctx.fillStyle = opts.hColor || '#3b82f6'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.fillStyle = opts.hColor || pal.refBlue; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
       ctx.fillText(opts.hLabel, pL + 4, Math.max(pT + 11, hy - 2));
     }
     ctx.restore();
@@ -2056,7 +2810,7 @@ function drawWbFallbackPane(canvas, dates, seriesSpecs, opts = {}) {
   // Anchor line
   if (opts.anchorIdx != null && opts.anchorIdx >= 0 && opts.anchorIdx < n) {
     const ax = xAt(opts.anchorIdx);
-    ctx.save(); ctx.setLineDash([4, 3]); ctx.strokeStyle = '#6366f1'; ctx.lineWidth = 1.2;
+    ctx.save(); ctx.setLineDash([4, 3]); ctx.strokeStyle = pal.anchorLine; ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.moveTo(ax, pT); ctx.lineTo(ax, h - pB); ctx.stroke(); ctx.restore();
   }
   // Draw series (including exact splitBaseline red/blue fills!)
@@ -2080,8 +2834,8 @@ function drawWbFallbackPane(canvas, dates, seriesSpecs, opts = {}) {
         pts.forEach(pt => { if (pt.y == null) flush(); else seg.push(pt); });
         flush();
       };
-      drawSegs(spl.pos, sp.posColor || '#dc2626', sp.posFill || 'rgba(220,38,38,0.12)');
-      drawSegs(spl.neg, sp.negColor || '#2563eb', sp.negFill || 'rgba(37,99,235,0.10)');
+      drawSegs(spl.pos, sp.posColor || pal.pos, sp.posFill || pal.posFill);
+      drawSegs(spl.neg, sp.negColor || pal.neg, sp.negFill || pal.negFill);
     } else {
       ctx.beginPath(); let on = false;
       (sp.values || []).forEach((v, i) => {
@@ -2089,11 +2843,11 @@ function drawWbFallbackPane(canvas, dates, seriesSpecs, opts = {}) {
         const x = xAt(i), y = yFn(Number(v));
         if (!on) { ctx.moveTo(x, y); on = true; } else ctx.lineTo(x, y);
       });
-      ctx.strokeStyle = sp.color || '#111827'; ctx.lineWidth = sp.width || 1.5; ctx.stroke();
+      ctx.strokeStyle = sp.color || pal.primaryLine; ctx.lineWidth = sp.width || 1.5; ctx.stroke();
     }
   });
   // Latest-value right-axis pill badges (TradingView-style)
-  const drawPill = (y, text, bg, xLeft, pillW) => {
+  const drawPill = (y, text, bg, fg, xLeft, pillW) => {
     const py = Math.max(pT + 7, Math.min(h - pB - 7, y));
     ctx.save();
     ctx.fillStyle = bg;
@@ -2101,7 +2855,7 @@ function drawWbFallbackPane(canvas, dates, seriesSpecs, opts = {}) {
     if (ctx.roundRect) ctx.roundRect(xLeft, py - 7.5, pillW, 15, 3);
     else ctx.rect(xLeft, py - 7.5, pillW, 15);
     ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.font = '600 9.5px -apple-system, sans-serif';
+    ctx.fillStyle = fg; ctx.font = `600 ${pillFont}px -apple-system, sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(text, xLeft + pillW / 2, py + 0.5);
     ctx.restore();
@@ -2110,14 +2864,16 @@ function drawWbFallbackPane(canvas, dates, seriesSpecs, opts = {}) {
     if (p.val == null || !Number.isFinite(p.val)) return;
     const isSec = p.axis === 'yA';
     const y = (isSec ? yAtSec : yAtMain)(p.val);
-    const xLeft = isSec ? (w - pR + 2) : (w - pR + (opts.dualAxis ? 52 : 4));
-    const pillW = isSec ? 47 : Math.min(54, pR - (opts.dualAxis ? 54 : 6));
-    drawPill(y, p.text, p.color, xLeft, pillW);
+    const xLeft = isSec ? (w - pR + 1.5) : (w - pR + (opts.dualAxis ? (secW + 1.5) : 3));
+    const pillW = isSec
+      ? Math.max(32, secW - 3)
+      : Math.max(32, Math.min(54, pR - (opts.dualAxis ? (secW + 3) : 6)));
+    drawPill(y, p.text, p.color || pal.primaryLine, p.textColor || pal.pillText, xLeft, pillW);
   });
   // Synced crosshair
   if (wbState.syncHover && wbState.hoverIdx != null && wbState.hoverIdx < n) {
     const hx = xAt(wbState.hoverIdx);
-    ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(15,23,42,0.35)';
+    ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = pal.crosshair;
     ctx.beginPath(); ctx.moveTo(hx, pT); ctx.lineTo(hx, h - pB); ctx.stroke(); ctx.restore();
   }
 }
@@ -2125,91 +2881,89 @@ function drawWbFallbackPane(canvas, dates, seriesSpecs, opts = {}) {
 function renderWorkbenchFallbackCanvases() {
   const sl = wbState.currentSlice;
   if (!sl || !sl.dates.length) return;
+  const pal = getActivePalette();
+  const m = wbState.layoutMetrics || getWorkbenchLayoutMetrics(window.innerWidth, window.innerHeight, !!wbState.expandedQuad);
   const d = sl.dates, s = sl.series;
   const lastOf = arr => { for (let i = (arr || []).length - 1; i >= 0; i--) if (arr[i] != null && Number.isFinite(Number(arr[i]))) return Number(arr[i]); return null; };
+  const shared = { padLeft: m.axes.padLeft, xMaxTicks: m.ticks.xMaxTicks, tickFontSize: m.ticks.fontSize, pillFontSize: m.ticks.pillFontSize };
 
   const lastPcc = lastOf(s.pcc), lastEma = lastOf(s.pcc_ema21), lastSpx = lastOf(s.spx);
   drawWbFallbackPane(document.getElementById('wbQ1'), d, [
-    { values: s.pcc, axis: 'yA', color: '#e5989b', width: 1.1, spanGaps: true },
-    { values: s.pcc_ema21, axis: 'yA', color: '#d63031', width: 2.0, spanGaps: true },
-    { values: s.spx, axis: 'y', color: '#111827', width: 1.7, spanGaps: true },
-  ], {
-    dualAxis: true, showX: true, dec: 0, secDec: 2, secColor: '#c0392b',
+    { values: s.pcc, axis: 'yA', color: pal.pcc, width: 1.1, spanGaps: true },
+    { values: s.pcc_ema21, axis: 'yA', color: pal.ema21, width: 2.0, spanGaps: true },
+    { values: s.spx, axis: 'y', color: pal.primaryLine, width: 1.7, spanGaps: true },
+  ], Object.assign({}, shared, {
+    dualAxis: true, showX: true, dec: 0, secDec: 2, yTicks: m.ticks.yFull,
+    padRight: m.axes.q1Total, secWidth: m.axes.q1YA,
+    secColor: pal.pccAxis, mainColor: pal.primaryLine,
     pills: [
-      { axis: 'yA', val: lastEma, text: fmt(lastEma, 3), color: '#d63031' },
-      { axis: 'yA', val: lastPcc, text: fmt(lastPcc, 3), color: '#c97b84' },
-      { axis: 'y',  val: lastSpx, text: fmt(lastSpx, 0), color: '#111827' },
+      { axis: 'yA', val: lastEma, text: fmt(lastEma, 3), color: pal.ema21 },
+      { axis: 'yA', val: lastPcc, text: fmt(lastPcc, 3), color: pal.pccPill },
+      { axis: 'y',  val: lastSpx, text: fmt(lastSpx, 0), color: pal.primaryLine },
     ],
-  });
+  }));
 
   const lastVx = lastOf(s.vx1_vx2);
   drawWbFallbackPane(document.getElementById('wbQ2a'), d, [
-    { values: s.vx1_vx2, baseline: 0, posColor: '#dc2626', negColor: '#2563eb' },
-  ], {
-    showX: false, hLine: 0, hColor: '#2563eb', hLabel: '0.000', dec: 2,
-    pills: [{ val: lastVx, text: sgn(lastVx, 2), color: (lastVx != null && lastVx > 0) ? '#dc2626' : '#2563eb' }],
-  });
+    { values: s.vx1_vx2, baseline: 0, posColor: pal.pos, posFill: pal.posFill, negColor: pal.neg, negFill: pal.negFill },
+  ], Object.assign({}, shared, {
+    showX: false, hLine: 0, hColor: pal.neg, hLabel: '0.000', dec: 2,
+    padRight: m.axes.q2aY, yTicks: m.ticks.ySplit,
+    pills: [{ val: lastVx, text: sgn(lastVx, 2), color: (lastVx != null && lastVx > 0) ? pal.pos : pal.neg }],
+  }));
 
   const lastClSp = lastOf(s.cl1_cl2);
   drawWbFallbackPane(document.getElementById('wbQ2b'), d, [
     wbState.zeroColor
-      ? { values: s.cl1_cl2, baseline: 0, posColor: '#dc2626', negColor: '#2563eb' }
-      : { values: s.cl1_cl2, color: '#111827', width: 1.5 },
-  ], {
-    showX: true, hLine: 0, hColor: '#64748b', hLabel: '0.00', dec: 2,
-    pills: [{ val: lastClSp, text: sgn(lastClSp, 2), color: wbState.zeroColor ? ((lastClSp != null && lastClSp >= 0) ? '#dc2626' : '#2563eb') : '#111827' }],
-  });
+      ? { values: s.cl1_cl2, baseline: 0, posColor: pal.pos, posFill: pal.posFillSoft, negColor: pal.neg, negFill: pal.negFillSoft }
+      : { values: s.cl1_cl2, color: pal.primaryLine, width: 1.5 },
+  ], Object.assign({}, shared, {
+    showX: true, hLine: 0, hColor: pal.refNeutral, hLabel: '0.00', dec: 2,
+    padRight: m.axes.q2bY, yTicks: m.ticks.ySplit,
+    pills: [{ val: lastClSp, text: sgn(lastClSp, 2), color: wbState.zeroColor ? ((lastClSp != null && lastClSp >= 0) ? pal.pos : pal.neg) : pal.primaryLine }],
+  }));
 
   const lastSpY = lastOf(s.us10y_us02y), lastDxy = lastOf(s.dxy);
   drawWbFallbackPane(document.getElementById('wbQ3a'), d, [
     wbState.zeroColor
-      ? { values: s.us10y_us02y, axis: 'yA', baseline: 0, posColor: '#7c3aed', posFill: 'rgba(124,58,237,0.08)', negColor: '#dc2626', negFill: 'rgba(220,38,38,0.13)' }
-      : { values: s.us10y_us02y, axis: 'yA', color: '#7c3aed', width: 1.5, spanGaps: true },
-    { values: s.dxy, axis: 'y', color: '#111827', width: 1.6, spanGaps: true },
-  ], {
-    dualAxis: true, showX: false, hLine: 0, hLineAxis: 'yA', hColor: '#7c3aed', hLabel: '0.000%', dec: 1, secDec: 2,
+      ? { values: s.us10y_us02y, axis: 'yA', baseline: 0, posColor: pal.spread, posFill: pal.spreadFill, negColor: pal.pos, negFill: pal.posFill }
+      : { values: s.us10y_us02y, axis: 'yA', color: pal.spread, width: 1.5, spanGaps: true },
+    { values: s.dxy, axis: 'y', color: pal.primaryLine, width: 1.6, spanGaps: true },
+  ], Object.assign({}, shared, {
+    dualAxis: true, showX: false, hLine: 0, hLineAxis: 'yA', hColor: pal.spread, hLabel: '0.000%', dec: 1, secDec: 2,
+    padRight: m.axes.q3bY, secWidth: m.axes.q3aYA, yTicks: m.ticks.ySplit,
+    secColor: pal.spread, mainColor: pal.primaryLine,
     fmtSec: v => v.toFixed(2) + '%',
     pills: [
-      { axis: 'yA', val: lastSpY, text: (lastSpY != null ? lastSpY.toFixed(2) + '%' : ''), color: (wbState.zeroColor && lastSpY != null && lastSpY < 0) ? '#dc2626' : '#7c3aed' },
-      { axis: 'y',  val: lastDxy, text: fmt(lastDxy, 2), color: '#111827' },
+      { axis: 'yA', val: lastSpY, text: (lastSpY != null ? lastSpY.toFixed(2) + '%' : ''), color: (wbState.zeroColor && lastSpY != null && lastSpY < 0) ? pal.pos : pal.spread },
+      { axis: 'y',  val: lastDxy, text: fmt(lastDxy, 2), color: pal.primaryLine },
     ],
-  });
+  }));
 
   const lastY10 = lastOf(s.us10y), lastY2 = lastOf(s.us02y);
   drawWbFallbackPane(document.getElementById('wbQ3b'), d, [
-    { values: s.us10y, color: '#0ea5e9', width: 1.6, spanGaps: true },
-    { values: s.us02y, color: '#ef4444', width: 1.6, spanGaps: true },
-  ], {
-    showX: true, dec: 2, padRight: 108, fmtMain: v => v.toFixed(2) + '%',
+    { values: s.us10y, color: pal.us10y, width: 1.6, spanGaps: true },
+    { values: s.us02y, color: pal.us02y, width: 1.6, spanGaps: true },
+  ], Object.assign({}, shared, {
+    showX: true, dec: 2, padRight: m.axes.q3bY, yTicks: m.ticks.yQ3b, fmtMain: v => v.toFixed(2) + '%',
     pills: [
-      { val: lastY10, text: fmt(lastY10, 2) + '%', color: '#0ea5e9' },
-      { val: lastY2,  text: fmt(lastY2, 2) + '%',  color: '#ef4444' },
+      { val: lastY10, text: fmt(lastY10, 2) + '%', color: pal.us10y },
+      { val: lastY2,  text: fmt(lastY2, 2) + '%',  color: pal.us02y },
     ],
-  });
-
-  const q4Specs = Q4_SERIES_META.filter(m => wbState.q4Visible[m.key]).map(m => ({
-    values: (wbState.q4Indexed || {})[m.key] || [], color: m.color, width: m.key === 'cl1' ? 1.8 : 1.4, spanGaps: true,
   }));
-  const q4Pills = Q4_SERIES_META.filter(m => wbState.q4Visible[m.key]).map(m => {
-    const lv = lastOf((wbState.q4Indexed || {})[m.key]);
-    return { val: lv, text: fmt(lv, 1), color: m.color };
+
+  const q4Specs = Q4_SERIES_META.filter(meta => wbState.q4Visible[meta.key]).map(meta => ({
+    values: (wbState.q4Indexed || {})[meta.key] || [], color: pal.q4[meta.key], width: meta.key === 'cl1' ? 1.8 : 1.4, spanGaps: true,
+  }));
+  const q4Pills = Q4_SERIES_META.filter(meta => wbState.q4Visible[meta.key]).map(meta => {
+    const lv = lastOf((wbState.q4Indexed || {})[meta.key]);
+    return { val: lv, text: fmt(lv, 1), color: pal.q4[meta.key] };
   });
   const aIdx = (wbState.q4Meta && wbState.q4Meta.mode === 'fixed') ? wbState.q4Meta.resolvedSliceIdx : null;
-  drawWbFallbackPane(document.getElementById('wbQ4'), d, q4Specs, {
-    showX: true, hLine: 100, hColor: '#64748b', hLabel: '100.0', dec: 1, anchorIdx: aIdx, pills: q4Pills,
-  });
-
-  attachWorkbenchPointer(document.getElementById('wbQ1'), 'q1');
-  attachWorkbenchPointer(document.getElementById('wbQ2a'), 'q2a');
-  attachWorkbenchPointer(document.getElementById('wbQ2b'), 'q2b');
-  attachWorkbenchPointer(document.getElementById('wbQ3a'), 'q3a');
-  attachWorkbenchPointer(document.getElementById('wbQ3b'), 'q3b');
-  attachWorkbenchPointer(document.getElementById('wbQ4'), 'q4', (idx) => {
-    const dt = d[idx]; if (!dt) return;
-    wbState.q4Mode = 'fixed'; wbState.q4FixedDate = dt;
-    document.getElementById('wbAnchorDate').value = dt;
-    syncQ4ModeButtons(); renderWorkbench();
-  });
+  drawWbFallbackPane(document.getElementById('wbQ4'), d, q4Specs, Object.assign({}, shared, {
+    showX: true, hLine: 100, hColor: pal.refNeutral, hLabel: '100.0', dec: 1,
+    padRight: m.axes.q4Y, yTicks: m.ticks.yFull, anchorIdx: aIdx, pills: q4Pills,
+  }));
 }
 
 function syncQ4ModeButtons() {
@@ -2240,13 +2994,13 @@ function renderCrossCheck(L, macro) {
   return `<div class="sub" style="margin-top:8px">交叉核验：财政部 10Y ${fmt(cc.treasury10Y)}%（${esc(cc.treasuryDate)}） vs 市场 10Y（${esc(marketSrc)}） ${fmt(marketVal, 3)}%，差值 ${sgn(cc.diffBp, 1)}bp</div>`;
 }
 
-function drawFallbackSpark(canvas, values, rgb) {
+function drawFallbackSpark(canvas, values, rgb, fillAlpha = 0.12) {
   if (!canvas || typeof canvas.getContext !== 'function') return;
   const nums = values.map(Number).filter(Number.isFinite);
   if (!nums.length) return;
   const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : {width: 220, height: 48};
   const w = Math.max(120, Math.round(rect.width || 220));
-  const h = Math.max(40, Math.round(rect.height || 48));
+  const h = Math.max(32, Math.round(rect.height || 48));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = w * dpr; canvas.height = h * dpr;
   const ctx = canvas.getContext('2d');
@@ -2262,18 +3016,19 @@ function drawFallbackSpark(canvas, values, rgb) {
   ctx.strokeStyle = `rgb(${rgb})`; ctx.lineWidth = 1.6; ctx.stroke();
   if (nums.length > 1) {
     ctx.lineTo(xAt(nums.length - 1), h - pad); ctx.lineTo(xAt(0), h - pad); ctx.closePath();
-    ctx.fillStyle = `rgba(${rgb},0.12)`; ctx.fill();
+    ctx.fillStyle = `rgba(${rgb},${fillAlpha})`; ctx.fill();
   }
 }
 
 function drawFallbackChart(canvas, labels, datasets, dec) {
   if (!canvas || typeof canvas.getContext !== 'function') return;
+  const pal = getActivePalette();
   const allVals = [];
   datasets.forEach(ds => (ds.data || []).forEach(v => { if (Number.isFinite(Number(v))) allVals.push(Number(v)); }));
   if (!allVals.length) return;
   const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : {width: 400, height: 180};
-  const w = Math.max(240, Math.round(rect.width || 400));
-  const h = Math.max(140, Math.round(rect.height || 180));
+  const w = Math.max(220, Math.round(rect.width || 400));
+  const h = Math.max(130, Math.round(rect.height || 180));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = w * dpr; canvas.height = h * dpr;
   const ctx = canvas.getContext('2d');
@@ -2292,7 +3047,7 @@ function drawFallbackChart(canvas, labels, datasets, dec) {
   const yAt = v => pT + (1 - (v - lo) / (hi - lo)) * ph;
 
   ctx.font = '11px -apple-system, "PingFang SC", sans-serif';
-  ctx.strokeStyle = '#eef0f3'; ctx.fillStyle = '#888'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  ctx.strokeStyle = pal.grid; ctx.fillStyle = pal.tick; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
   for (let s = 0; s <= 4; s++) {
     const val = lo + (hi - lo) * (s / 4);
     const y = yAt(val);
@@ -2308,8 +3063,8 @@ function drawFallbackChart(canvas, labels, datasets, dec) {
   }
   let lx = pL; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   datasets.forEach(ds => {
-    ctx.fillStyle = ds.borderColor || '#2471a3'; ctx.fillRect(lx, 7, 12, 3);
-    ctx.fillStyle = '#555'; ctx.fillText(ds.label || '', lx + 16, 9);
+    ctx.fillStyle = ds.borderColor || pal.liqY10; ctx.fillRect(lx, 7, 12, 3);
+    ctx.fillStyle = pal.legend; ctx.fillText(ds.label || '', lx + 16, 9);
     lx += 16 + ctx.measureText(ds.label || '').width + 14;
   });
   datasets.forEach(ds => {
@@ -2319,12 +3074,13 @@ function drawFallbackChart(canvas, labels, datasets, dec) {
       const x = xAt(i), y = yAt(num);
       if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
     });
-    ctx.strokeStyle = ds.borderColor || '#2471a3'; ctx.lineWidth = ds.borderWidth || 1.7; ctx.stroke();
+    ctx.strokeStyle = ds.borderColor || pal.liqY10; ctx.lineWidth = ds.borderWidth || 1.7; ctx.stroke();
   });
 }
 
 function render(data) {
   charts.forEach(c => c.destroy()); charts = [];
+  const pal = getActivePalette();
 
   const fetchedStr = data.fetchedAt ? bjTime(data.fetchedAt) : '—';
   let marketStr = '—';
@@ -2394,7 +3150,7 @@ function render(data) {
     const timeLabel = m.asOfIsApprox ? '采集时间' : '数据时间';
     const ms = asOfMs(m.asOf);
     const staleTag = m.stale
-      ? ((!Number.isFinite(ms) || (Date.now() - ms) / 36e5 > 48) ? ' · <b style="color:#b9770e">回退快照</b>' : ' · 快照值')
+      ? ((!Number.isFinite(ms) || (Date.now() - ms) / 36e5 > 48) ? ' · <b class="stale-badge">回退快照</b>' : ' · 快照值')
       : '';
     const unitHtml = m.unit ? (m.unit === '%' ? '%' : `<span class="unit">${esc(m.unit)}</span>`) : '';
     const fullSrcTip = `来源：${m.source} · ${timeLabel} ${fmtCardTime(m.asOf)}`;
@@ -2408,7 +3164,7 @@ function render(data) {
     grid.appendChild(card);
 
     const spark = Array.isArray(m.spark) ? m.spark : [];
-    const color = m.changePct >= 0 ? '192,57,43' : '30,132,73';
+    const color = m.changePct >= 0 ? pal.sparkUpRgb : pal.sparkDownRgb;
     const sparkCanvas = document.getElementById('spark' + i);
     if (typeof Chart !== 'undefined' && spark.length) {
       charts.push(new Chart(sparkCanvas, {
@@ -2417,7 +3173,7 @@ function render(data) {
           labels: spark.map((_, k) => k),
           datasets: [{
             data: spark, borderWidth: 1.5, pointRadius: spark.length <= 1 ? 2 : 0, tension: .25,
-            borderColor: `rgb(${color})`, backgroundColor: `rgba(${color},0.12)`, fill: true
+            borderColor: `rgb(${color})`, backgroundColor: `rgba(${color},${pal.sparkFillAlpha})`, fill: true
           }]
         },
         options: {
@@ -2427,7 +3183,7 @@ function render(data) {
         }
       }));
     } else if (spark.length) {
-      drawFallbackSpark(sparkCanvas, spark, color);
+      drawFallbackSpark(sparkCanvas, spark, color, pal.sparkFillAlpha);
     }
   });
 
@@ -2484,18 +3240,18 @@ function render(data) {
         <div class="chartbox"><div class="ttl">2Y 与 10Y 收益率（%）· 近 ${seriesLen} 交易日</div>
           <div class="chartwrap"><canvas id="chYields"></canvas></div></div>
       </div>
-      <table class="liqtable"><tr><th>象限</th><th>组合</th><th>含义</th></tr>
+      <div class="liqtable-wrap"><table class="liqtable"><tr><th>象限</th><th>组合</th><th>含义</th></tr>
         ${[1, 2, 3, 4].map(n => `<tr class="${n === q5Num ? 'hl' : ''}"><td>象限 ${n}</td><td>${esc(QUAD[n].name)}</td><td>${esc(QUAD[n].desc)}</td></tr>`).join('')}
-      </table>
+      </table></div>
       ${renderCrossCheck(L, data.macro)}`;
 
     if (seriesLen) {
       const labels = L.series.map(r => String(r.date || '').slice(5));
-      const dxyDs = [{label: 'DXY', data: L.series.map(r => r.dxy), borderColor: '#16a085', borderWidth: 1.5, pointRadius: 0, tension: .25}];
-      const spreadDs = [{label: '利差 bp', data: L.series.map(r => r.spreadBp), borderColor: '#e67e22', borderWidth: 1.5, pointRadius: 0, tension: .25}];
+      const dxyDs = [{label: 'DXY', data: L.series.map(r => r.dxy), borderColor: pal.liqDxy, borderWidth: 1.5, pointRadius: 0, tension: .25}];
+      const spreadDs = [{label: '利差 bp', data: L.series.map(r => r.spreadBp), borderColor: pal.liqSpread, borderWidth: 1.5, pointRadius: 0, tension: .25}];
       const yieldDs = [
-        {label: '10Y', data: L.series.map(r => r.y10), borderColor: '#2471a3', borderWidth: 1.5, pointRadius: 0, tension: .25},
-        {label: '2Y', data: L.series.map(r => r.y2), borderColor: '#c0392b', borderWidth: 1.5, pointRadius: 0, tension: .25},
+        {label: '10Y', data: L.series.map(r => r.y10), borderColor: pal.liqY10, borderWidth: 1.5, pointRadius: 0, tension: .25},
+        {label: '2Y', data: L.series.map(r => r.y2), borderColor: pal.liqY2, borderWidth: 1.5, pointRadius: 0, tension: .25},
       ];
       if (typeof Chart !== 'undefined') {
         const mk = (id, datasets) => charts.push(new Chart(document.getElementById(id), {
@@ -2504,7 +3260,20 @@ function render(data) {
           options: {
             responsive: true, maintainAspectRatio: false,
             interaction: {mode: 'index', intersect: false},
-            scales: {x: {ticks: {maxTicksLimit: 7}}, y: {ticks: {maxTicksLimit: 5}}},
+            plugins: {
+              legend: {labels: {color: pal.legend}},
+              tooltip: {
+                backgroundColor: pal.tooltipBg,
+                titleColor: pal.tooltipTitle,
+                bodyColor: pal.tooltipBody,
+                borderColor: pal.tooltipBorder,
+                borderWidth: 1,
+              },
+            },
+            scales: {
+              x: {border: {color: pal.axisBorder}, grid: {color: pal.grid}, ticks: {maxTicksLimit: 7, color: pal.tick}},
+              y: {border: {color: pal.axisBorder}, grid: {color: pal.grid}, ticks: {maxTicksLimit: 5, color: pal.tick}},
+            },
             animation: false
           }
         }));
@@ -2548,6 +3317,7 @@ document.getElementById('wbRangeBtns').addEventListener('click', (ev) => {
   wbState.range = btn.dataset.range;
   document.querySelectorAll('#wbRangeBtns .pill').forEach(b => b.classList.toggle('active', b === btn));
   wbState.hoverIdx = null;
+  wbState.pointerLocked = false;
   renderWorkbench();
 });
 
@@ -2584,26 +3354,185 @@ document.getElementById('btnSyncHover').addEventListener('click', (ev) => {
   wbState.syncHover = !wbState.syncHover;
   ev.currentTarget.classList.toggle('active', wbState.syncHover);
   ev.currentTarget.textContent = wbState.syncHover ? '光标联动 ✓' : '光标联动';
-  if (!wbState.syncHover) scheduleCrosshairRedraw(null);
+  if (!wbState.syncHover) {
+    wbState.pointerLocked = false;
+    scheduleCrosshairRedraw(null);
+  }
 });
 
 document.querySelectorAll('button[data-expand]').forEach(btn => {
   btn.addEventListener('click', () => {
     const q = btn.dataset.expand;
     wbState.expandedQuad = wbState.expandedQuad === q ? null : q;
-    btn.classList.toggle('active', wbState.expandedQuad === q);
+    document.querySelectorAll('button[data-expand]').forEach(b => b.classList.toggle('active', wbState.expandedQuad === b.dataset.expand));
     renderWorkbench();
   });
 });
 
-let _resizeTimer = null;
-window.addEventListener('resize', () => {
-  if (typeof Chart === 'undefined' && wbHistory) {
-    clearTimeout(_resizeTimer);
-    _resizeTimer = setTimeout(() => { renderWorkbenchFallbackCanvases(); if (lastData) render(lastData); }, 120);
-  }
-});
+// Theme switcher: click + WAI-ARIA radiogroup keyboard navigation + live OS listener
+const themeSwitcherEl = document.getElementById('themeSwitcher');
+if (themeSwitcherEl) {
+  themeSwitcherEl.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('button[data-theme-pref]');
+    if (!btn) return;
+    applyTheme(btn.dataset.themePref, { persist: true, rerender: true });
+  });
+  themeSwitcherEl.addEventListener('keydown', (ev) => {
+    const btns = Array.from(themeSwitcherEl.querySelectorAll('button[data-theme-pref]'));
+    const idx = btns.indexOf(document.activeElement);
+    if (idx < 0) return;
+    let next = -1;
+    if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') next = (idx + 1) % btns.length;
+    else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') next = (idx - 1 + btns.length) % btns.length;
+    else if (ev.key === 'Home') next = 0;
+    else if (ev.key === 'End') next = btns.length - 1;
+    if (next >= 0) {
+      ev.preventDefault();
+      btns[next].focus();
+      applyTheme(btns[next].dataset.themePref, { persist: true, rerender: true });
+    }
+  });
+}
 
+const onSystemThemeChange = () => {
+  if (themeState.pref === 'auto') applyTheme('auto', { persist: false, rerender: true });
+};
+if (themeMql) {
+  if (typeof themeMql.addEventListener === 'function') themeMql.addEventListener('change', onSystemThemeChange);
+  else if (typeof themeMql.addListener === 'function') themeMql.addListener(onSystemThemeChange);
+}
+
+// Tap anywhere outside a chart canvas to unlock touch/Pencil locked crosshair
+document.addEventListener('pointerdown', (ev) => {
+  if (wbState.pointerLocked && (!ev.target || !ev.target.closest || !ev.target.closest('.wb-canvas-wrap'))) {
+    wbState.pointerLocked = false;
+    scheduleCrosshairRedraw(null);
+  }
+}, { passive: true });
+
+function redrawFallbackSummaryCharts(data) {
+  if (!data) return;
+  const pal = getActivePalette();
+  const macro = data.macro || {};
+  SYMS.forEach(([sym], i) => {
+    const m = macro[sym];
+    const spark = m && Array.isArray(m.spark) ? m.spark : [];
+    const sparkCanvas = document.getElementById('spark' + i);
+    if (sparkCanvas && spark.length) {
+      const color = m.changePct >= 0 ? pal.sparkUpRgb : pal.sparkDownRgb;
+      drawFallbackSpark(sparkCanvas, spark, color, pal.sparkFillAlpha);
+    }
+  });
+  const L = data.liquidity;
+  const seriesLen = L && Array.isArray(L.series) ? L.series.length : 0;
+  if (seriesLen) {
+    const labels = L.series.map(r => String(r.date || '').slice(5));
+    const dxyDs = [{label: 'DXY', data: L.series.map(r => r.dxy), borderColor: pal.liqDxy, borderWidth: 1.5, pointRadius: 0, tension: .25}];
+    const spreadDs = [{label: '利差 bp', data: L.series.map(r => r.spreadBp), borderColor: pal.liqSpread, borderWidth: 1.5, pointRadius: 0, tension: .25}];
+    const yieldDs = [
+      {label: '10Y', data: L.series.map(r => r.y10), borderColor: pal.liqY10, borderWidth: 1.5, pointRadius: 0, tension: .25},
+      {label: '2Y', data: L.series.map(r => r.y2), borderColor: pal.liqY2, borderWidth: 1.5, pointRadius: 0, tension: .25},
+    ];
+    drawFallbackChart(document.getElementById('chDxy'), labels, dxyDs, 2);
+    drawFallbackChart(document.getElementById('chSpread'), labels, spreadDs, 0);
+    drawFallbackChart(document.getElementById('chYields'), labels, yieldDs, 2);
+  }
+}
+
+// Unified resize / orientationchange / visualViewport / devicePosture / viewport-segments handler
+let _layoutTimer = null;
+let _pendingForceRebuild = false;
+let _pendingNonVvSource = false;
+
+function syncResponsiveLayout(forceRebuild = false, fromVisualViewport = false) {
+  const effectiveForce = !!forceRebuild || _pendingForceRebuild;
+  const effectiveFromVv = fromVisualViewport && !_pendingNonVvSource;
+  _pendingForceRebuild = false;
+  _pendingNonVvSource = false;
+  if (!wbHistory) return;
+
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const m = getWorkbenchLayoutMetrics(w, h, !!wbState.expandedQuad);
+  const next = makeLayoutState(w, h, m, currentPostureKey());
+  const vvScale = (window.visualViewport && Number.isFinite(window.visualViewport.scale))
+    ? window.visualViewport.scale : 1;
+  const decision = decideResponsiveLayoutSync(wbState.lastLayoutState, next, {
+    forceRebuild: effectiveForce,
+    fromVisualViewport: effectiveFromVv,
+    vvScale,
+  });
+
+  if (decision.action === 'noop') return;
+  if (decision.commitState) wbState.lastLayoutState = next;
+  wbState.layoutMetrics = m;
+
+  if (decision.action === 'rebuild') {
+    if (typeof Chart !== 'undefined') {
+      renderWorkbench();
+      charts.forEach(c => { if (c && typeof c.resize === 'function') c.resize(); });
+    } else {
+      renderWorkbench();
+      if (lastData) redrawFallbackSummaryCharts(lastData);
+    }
+    return;
+  }
+
+  if (decision.updateExpandedHeights) {
+    applyExpandedQuadHeights(document.getElementById('wbGrid'), m);
+  }
+
+  if (decision.action === 'resize-wb') {
+    if (typeof Chart !== 'undefined') {
+      Object.values(wbCharts).forEach(c => { if (c && typeof c.resize === 'function') c.resize(); });
+    } else {
+      renderWorkbenchFallbackCanvases();
+    }
+    return;
+  }
+
+  if (typeof Chart !== 'undefined') {
+    Object.values(wbCharts).forEach(c => { if (c && typeof c.resize === 'function') c.resize(); });
+    charts.forEach(c => { if (c && typeof c.resize === 'function') c.resize(); });
+  } else {
+    renderWorkbenchFallbackCanvases();
+    if (lastData) redrawFallbackSummaryCharts(lastData);
+  }
+}
+
+function scheduleLayoutSync(forceRebuild = false, delayMs = 120, source = 'window') {
+  if (source === 'visualViewport' && !forceRebuild) {
+    const vv = window.visualViewport;
+    if (vv && Number.isFinite(vv.scale) && Math.abs(vv.scale - 1) > 0.01) return;
+    if (wbState.lastLayoutState && Math.round(window.innerWidth) === wbState.lastLayoutState.width) return;
+  }
+  _pendingForceRebuild = _pendingForceRebuild || !!forceRebuild;
+  if (source !== 'visualViewport') _pendingNonVvSource = true;
+  clearTimeout(_layoutTimer);
+  _layoutTimer = setTimeout(() => {
+    _layoutTimer = null;
+    requestAnimationFrame(() => syncResponsiveLayout(_pendingForceRebuild, !_pendingNonVvSource));
+  }, delayMs);
+}
+
+window.addEventListener('resize', () => scheduleLayoutSync(false, 120, 'window'));
+window.addEventListener('orientationchange', () => scheduleLayoutSync(true, 180, 'orientation'));
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', () => scheduleLayoutSync(false, 120, 'visualViewport'));
+}
+if (navigator.devicePosture && typeof navigator.devicePosture.addEventListener === 'function') {
+  navigator.devicePosture.addEventListener('change', () => scheduleLayoutSync(true, 140, 'posture'));
+}
+if (window.matchMedia) {
+  ['(horizontal-viewport-segments: 2)', '(vertical-viewport-segments: 2)'].forEach(q => {
+    const mq = window.matchMedia(q);
+    if (mq && typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', () => scheduleLayoutSync(true, 140, 'segments'));
+    }
+  });
+}
+
+applyTheme(themeState.pref, { persist: false, rerender: false });
 load();
 </script>
 </body>

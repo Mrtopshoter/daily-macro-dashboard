@@ -22,6 +22,11 @@ const {
   indexSeriesTo100,
   resolveActiveContractPair,
   applyLiveQuotesToHistory,
+  resolveThemePreference,
+  getThemePalette,
+  getWorkbenchLayoutMetrics,
+  makeLayoutState,
+  decideResponsiveLayoutSync,
 } = sandbox;
 
 function makeSampleHistory() {
@@ -161,4 +166,363 @@ test('applyLiveQuotesToHistory defends against stale @VX.2 timestamp and appends
   assert.equal(h2.dates[h2.dates.length - 1], '2026-12-28');
   assert.equal(h2.series.vx1_vx2[h2.dates.length - 1], -1.25);
   assert.equal(h2.series.cl1_cl2[h2.dates.length - 1], 1.1);
+});
+
+function hexToRgb(hex) {
+  const m = String(hex).trim().match(/^#([0-9a-f]{6})$/i);
+  assert.ok(m, `Expected 6-digit hex color, got ${hex}`);
+  return [
+    parseInt(m[1].slice(0, 2), 16),
+    parseInt(m[1].slice(2, 4), 16),
+    parseInt(m[1].slice(4, 6), 16),
+  ];
+}
+
+function relativeLuminance(hex) {
+  const [r, g, b] = hexToRgb(hex).map(v => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(hexA, hexB) {
+  const l1 = relativeLuminance(hexA);
+  const l2 = relativeLuminance(hexB);
+  const hi = Math.max(l1, l2);
+  const lo = Math.min(l1, l2);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+test('resolveThemePreference handles light, dark, auto, and invalid preferences deterministically', () => {
+  assert.equal(resolveThemePreference('light', false), 'light');
+  assert.equal(resolveThemePreference('light', true), 'light');
+  assert.equal(resolveThemePreference('dark', false), 'dark');
+  assert.equal(resolveThemePreference('dark', true), 'dark');
+  assert.equal(resolveThemePreference('auto', false), 'light');
+  assert.equal(resolveThemePreference('auto', true), 'dark');
+  // Unknown/missing preferences safely fall back to auto
+  assert.equal(resolveThemePreference(null, true), 'dark');
+  assert.equal(resolveThemePreference(undefined, false), 'light');
+  assert.equal(resolveThemePreference('invalid', true), 'dark');
+});
+
+test('getThemePalette provides complete light & OLED dark palettes with WCAG contrast on primary lines and pills', () => {
+  const light = getThemePalette('light');
+  const dark = getThemePalette('dark');
+
+  assert.equal(light.theme, 'light');
+  assert.equal(dark.theme, 'dark');
+  assert.equal(light.metaThemeColor, '#f2f3f5');
+  assert.equal(dark.metaThemeColor, '#000000');
+
+  // Identical top-level & Q4 key sets
+  assert.deepEqual(Object.keys(light).sort(), Object.keys(dark).sort());
+  assert.deepEqual(Object.keys(light.q4).sort(), Object.keys(dark.q4).sort());
+  assert.deepEqual(Object.keys(dark.q4).sort(), ['cl1', 'cl_gc', 'dxy', 'hg_gc', 'us02y']);
+
+  // Dark mode primaryLine and Q4 CL1! must be light and high-contrast against dark surface (#0c1017)
+  assert.notEqual(dark.primaryLine.toLowerCase(), '#111827');
+  assert.notEqual(dark.q4.cl1.toLowerCase(), '#111827');
+  assert.ok(contrastRatio(dark.primaryLine, '#0c1017') >= 10, 'dark primaryLine must stand out on #0c1017');
+  assert.ok(contrastRatio(dark.q4.cl1, '#0c1017') >= 10, 'dark Q4 cl1 must stand out on #0c1017');
+
+  // Pill text must achieve >= 4.5:1 WCAG AA contrast on every pill background in dark mode
+  const darkPillBgs = [
+    dark.primaryLine, dark.ema21, dark.pccPill, dark.pos, dark.neg,
+    dark.spread, dark.us10y, dark.us02y, ...Object.values(dark.q4),
+  ];
+  for (const bg of darkPillBgs) {
+    const ratio = contrastRatio(bg, dark.pillText);
+    assert.ok(ratio >= 4.5, `dark pill contrast too low (${ratio.toFixed(2)}) for ${bg} vs ${dark.pillText}`);
+  }
+  assert.ok(contrastRatio(light.primaryLine, light.pillText) >= 10, 'light primary pill contrast');
+});
+
+test('getWorkbenchLayoutMetrics covers all iPhone Duo & desktop tiers with strict Q3a===Q3b axis parity', () => {
+  const cases = [
+    { w: 1440, h: 900, expectedTier: 'desktop' },
+    { w: 890,  h: 626, expectedTier: 'duo-landscape' },
+    { w: 626,  h: 890, expectedTier: 'duo-portrait' },
+    { w: 466,  h: 678, expectedTier: 'duo-outer' },
+    { w: 420,  h: 626, expectedTier: 'duo-outer' },
+    { w: 360,  h: 640, expectedTier: 'split-narrow' },
+  ];
+
+  for (const c of cases) {
+    for (const expanded of [false, true]) {
+      const m = getWorkbenchLayoutMetrics(c.w, c.h, expanded);
+      assert.equal(m.tier, c.expectedTier, `${c.w}x${c.h} exp=${expanded}`);
+      assert.equal(m.isExpanded, expanded);
+
+      // Strict pixel-alignment invariants across every tier & state
+      assert.equal(m.axes.q3bY, m.axes.q3aYA + m.axes.q3aYB, `Q3a===Q3b axis width parity at ${c.w}x${c.h}`);
+      assert.equal(m.axes.q2aY, m.axes.q2bY, `Q2a===Q2b axis width parity at ${c.w}x${c.h}`);
+      assert.equal(m.axes.q1Total, m.axes.q1YA + m.axes.q1YB, `Q1 combined axis width at ${c.w}x${c.h}`);
+
+      // Positive ticks & heights
+      assert.ok(m.ticks.xMaxTicks >= 4);
+      assert.ok(m.heights.full > 0 && m.heights.q4 > 0);
+      if (expanded) {
+        assert.equal(m.heights.top + m.heights.bot, m.heights.full);
+        assert.equal(m.heights.q3top + m.heights.q3bot, m.heights.full);
+        assert.ok(m.heights.full <= Math.max(260, c.h - 190), `expanded height fits viewport at ${c.w}x${c.h}`);
+      }
+    }
+  }
+
+  // Fallback on invalid viewport values
+  const fallback = getWorkbenchLayoutMetrics(0, NaN, false);
+  assert.equal(fallback.tier, 'desktop');
+  assert.equal(fallback.axes.q3bY, fallback.axes.q3aYA + fallback.axes.q3aYB);
+});
+
+test('index.html contains required Dark Mode, iPhone Duo Foldable, Touch, and Embedded Data invariants', () => {
+  // Viewport & theme meta
+  assert.match(html, /<meta\s+name="viewport"[^>]*viewport-fit=cover/i);
+  assert.match(html, /<meta\s+name="color-scheme"\s+content="light dark"/i);
+  assert.match(html, /<meta\s+name="theme-color"\s+id="metaThemeColor"/i);
+
+  // Zero-FOUC inline theme boot script appears before <style> and Chart.js CDN script
+  const bootIdx = html.indexOf("localStorage.getItem('dmd_theme_v1')");
+  const chartIdx = html.indexOf('chart.umd.min.js');
+  const styleIdx = html.indexOf('<style>');
+  assert.ok(bootIdx > 0 && bootIdx < chartIdx && bootIdx < styleIdx, 'Zero-FOUC theme boot script must precede Chart.js and <style>');
+
+  // Dark theme tokens & safe area insets
+  assert.ok(html.includes(':root[data-theme="dark"]'));
+  assert.ok(html.includes('env(safe-area-inset-top'));
+  assert.ok(html.includes('env(safe-area-inset-right'));
+  assert.ok(html.includes('env(safe-area-inset-bottom'));
+  assert.ok(html.includes('env(safe-area-inset-left'));
+
+  // Safari 27.1 foldable CSS media queries & viewport-segment env()
+  assert.ok(html.includes('@media (horizontal-viewport-segments: 2)'));
+  assert.ok(html.includes('@media (vertical-viewport-segments: 2)'));
+  assert.ok(html.includes('env(viewport-segment-'));
+
+  // Coarse touch target & pan-y scrubbing rules
+  assert.ok(html.includes('@media (pointer: coarse)'));
+  assert.ok(html.includes('touch-action: pan-y'));
+
+  // Accessible 3-mode theme switcher
+  assert.match(html, /id="themeSwitcher"[^>]*role="radiogroup"/);
+  assert.ok(html.includes('data-theme-pref="light"'));
+  assert.ok(html.includes('data-theme-pref="auto"'));
+  assert.ok(html.includes('data-theme-pref="dark"'));
+
+  // Q4 class migration (no inline height:316px override) & scrollable liquidity table wrapper
+  assert.ok(html.includes('<div class="wb-pane-q4">'));
+  assert.ok(!html.includes('style="height:316px"'));
+  assert.ok(html.includes('<div class="liqtable-wrap"><table class="liqtable">'));
+
+  // Preserved embedded data markers
+  const embMatch = html.match(/\/\* __EMBEDDED_DATA_START__ \*\/([\s\S]*?)\/\* __EMBEDDED_DATA_END__ \*\//);
+  assert.ok(embMatch, 'index.html must preserve __EMBEDDED_DATA_START__..__EMBEDDED_DATA_END__ markers');
+  assert.ok(embMatch[1].includes('window.__EMBEDDED_MACRO_DATA__ = {'));
+  assert.ok(embMatch[1].includes('window.__EMBEDDED_MACRO_HISTORY__ = {'));
+
+  // Boot script guards matchMedia() returning null
+  assert.match(html, /var mq = window\.matchMedia && window\.matchMedia\('\(prefers-color-scheme: dark\)'\);\s*var sysDark = !!\(mq && mq\.matches\);/);
+
+  // Canvas 2D fallback renderer must NOT re-attach pointer handlers (Defect #1)
+  const fallbackFnMatch = html.match(/function renderWorkbenchFallbackCanvases\(\) \{([\s\S]*?)\n\}\n/);
+  assert.ok(fallbackFnMatch, 'renderWorkbenchFallbackCanvases must exist');
+  assert.ok(!fallbackFnMatch[1].includes('attachWorkbenchPointer'), 'renderWorkbenchFallbackCanvases must not call attachWorkbenchPointer');
+});
+
+test('decideResponsiveLayoutSync ignores iOS Safari height-only jitter & pinch-zoom while handling meaningful resizes and rebuilds', () => {
+  // 1. iPhone Duo outer (466x678) non-expanded: Safari address-bar hide (+72px height) -> noop
+  const outerBase = makeLayoutState(466, 678, getWorkbenchLayoutMetrics(466, 678, false), 'continuous:h1:v1');
+  const outerJitter = makeLayoutState(466, 750, getWorkbenchLayoutMetrics(466, 750, false), 'continuous:h1:v1');
+  assert.deepEqual(
+    { ...decideResponsiveLayoutSync(outerBase, outerJitter, { forceRebuild: false }) },
+    { action: 'noop', updateExpandedHeights: false, commitState: false }
+  );
+
+  // 2. iPhone Duo landscape (890x626) expanded: Safari address-bar hide (+70px height) -> noop (never destroy charts)
+  const duoExpBase = makeLayoutState(890, 626, getWorkbenchLayoutMetrics(890, 626, true), 'continuous:h1:v1');
+  const duoExpJitter = makeLayoutState(890, 696, getWorkbenchLayoutMetrics(890, 696, true), 'continuous:h1:v1');
+  assert.deepEqual(
+    { ...decideResponsiveLayoutSync(duoExpBase, duoExpJitter, { forceRebuild: false }) },
+    { action: 'noop', updateExpandedHeights: false, commitState: false }
+  );
+
+  // 3. Expanded desktop meaningful height change (>=100px, width unchanged) -> resize-wb in-place (not rebuild!)
+  const deskExpTall = makeLayoutState(1440, 900, getWorkbenchLayoutMetrics(1440, 900, true), 'continuous:h1:v1');
+  const deskExpShort = makeLayoutState(1440, 540, getWorkbenchLayoutMetrics(1440, 540, true), 'continuous:h1:v1');
+  assert.deepEqual(
+    { ...decideResponsiveLayoutSync(deskExpTall, deskExpShort, { forceRebuild: false }) },
+    { action: 'resize-wb', updateExpandedHeights: true, commitState: true }
+  );
+
+  // 4. visualViewport pinch-zoom (scale !== 1) -> noop even if dimensions differ
+  const pinched = makeLayoutState(700, 500, getWorkbenchLayoutMetrics(700, 500, false), 'continuous:h1:v1');
+  assert.deepEqual(
+    { ...decideResponsiveLayoutSync(outerBase, pinched, { forceRebuild: false, fromVisualViewport: true, vvScale: 1.5 }) },
+    { action: 'noop', updateExpandedHeights: false, commitState: false }
+  );
+
+  // 5. visualViewport height-only change (soft keyboard / date picker) -> noop
+  assert.deepEqual(
+    { ...decideResponsiveLayoutSync(deskExpTall, deskExpShort, { forceRebuild: false, fromVisualViewport: true, vvScale: 1 }) },
+    { action: 'noop', updateExpandedHeights: false, commitState: false }
+  );
+
+  // 6. Width change within same tier/orientation/posture -> resize (in-place)
+  const deskW1 = makeLayoutState(1440, 900, getWorkbenchLayoutMetrics(1440, 900, false), 'continuous:h1:v1');
+  const deskW2 = makeLayoutState(1280, 900, getWorkbenchLayoutMetrics(1280, 900, false), 'continuous:h1:v1');
+  assert.deepEqual(
+    { ...decideResponsiveLayoutSync(deskW1, deskW2, { forceRebuild: false }) },
+    { action: 'resize', updateExpandedHeights: false, commitState: true }
+  );
+
+  // 7. Orientation flip, tier crossing, posture change, or forceRebuild -> rebuild
+  const duoPort = makeLayoutState(626, 890, getWorkbenchLayoutMetrics(626, 890, false), 'continuous:h1:v1');
+  const duoLand = makeLayoutState(890, 626, getWorkbenchLayoutMetrics(890, 626, false), 'continuous:h1:v1');
+  assert.equal(decideResponsiveLayoutSync(duoPort, duoLand, { forceRebuild: false }).action, 'rebuild');
+  const duoFolded = makeLayoutState(890, 626, getWorkbenchLayoutMetrics(890, 626, false), 'folded:h2:v1');
+  assert.equal(decideResponsiveLayoutSync(duoLand, duoFolded, { forceRebuild: false }).action, 'rebuild');
+  assert.equal(decideResponsiveLayoutSync(deskW1, deskW1, { forceRebuild: true }).action, 'rebuild');
+});
+
+test('attachWorkbenchPointer handles vertical scroll without locking, fallback scrubbing mid-gesture, and Q4 touch dedupe', () => {
+  const ptrMatch = html.match(/function resolveIdxFromEvent\([\s\S]*?\n\}\n\nfunction attachWorkbenchPointer\([\s\S]*?\n\}\n/);
+  assert.ok(ptrMatch, 'Must find resolveIdxFromEvent and attachWorkbenchPointer in index.html');
+
+  const redraws = [];
+  const wbState = {
+    currentSlice: { dates: ['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05'] },
+    hoverIdx: null,
+    pointerLocked: false,
+  };
+  let nowMs = 1000;
+  const ctx = {
+    wbState,
+    wbCharts: {},
+    Date: { now: () => nowMs },
+    scheduleCrosshairRedraw: (idx) => {
+      wbState.hoverIdx = idx;
+      redraws.push(idx);
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(ptrMatch[0], ctx);
+
+  function makeCanvas() {
+    const captured = new Set();
+    return {
+      _wbBounds: { pL: 0, pR: 0 },
+      getBoundingClientRect: () => ({ left: 0, width: 400 }),
+      setPointerCapture: (id) => captured.add(id),
+      hasPointerCapture: (id) => captured.has(id),
+      releasePointerCapture: (id) => captured.delete(id),
+      _captured: captured,
+    };
+  }
+
+  // A. Vertical scroll (pointercancel) must NOT lock crosshair or trigger redraw
+  const c1 = makeCanvas();
+  ctx.attachWorkbenchPointer(c1, 'q1');
+  c1.onpointerdown({ pointerType: 'touch', pointerId: 1, clientX: 100, clientY: 100 });
+  assert.equal(wbState.pointerLocked, false);
+  assert.equal(wbState.hoverIdx, null);
+  assert.equal(redraws.length, 0);
+  c1.onpointermove({ pointerType: 'touch', pointerId: 1, clientX: 102, clientY: 125 });
+  assert.equal(wbState.pointerLocked, false);
+  assert.equal(redraws.length, 0);
+  c1.onpointercancel({ pointerType: 'touch', pointerId: 1, clientX: 102, clientY: 140 });
+  assert.equal(wbState.pointerLocked, false);
+  assert.equal(wbState.hoverIdx, null);
+  assert.equal(redraws.length, 0);
+
+  // B. Vertical swipe ending at scroll edge (pointerup with moved && !scrubbing) must NOT lock crosshair
+  c1.onpointerdown({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 100 });
+  c1.onpointermove({ pointerType: 'touch', pointerId: 2, clientX: 103, clientY: 130 });
+  c1.onpointerup({ pointerType: 'touch', pointerId: 2, clientX: 103, clientY: 130 });
+  assert.equal(wbState.pointerLocked, false);
+  assert.equal(wbState.hoverIdx, null);
+  assert.equal(redraws.length, 0);
+
+  // C. Horizontal scrub (Canvas 2D fallback parity) engages capture, updates idx continuously, releases capture
+  c1.onpointerdown({ pointerType: 'touch', pointerId: 3, clientX: 100, clientY: 100 });
+  assert.equal(wbState.pointerLocked, false);
+  c1.onpointermove({ pointerType: 'touch', pointerId: 3, clientX: 200, clientY: 102 });
+  assert.equal(wbState.pointerLocked, true);
+  assert.equal(wbState.hoverIdx, 2);
+  assert.equal(c1._captured.has(3), true);
+  // Re-calling attachWorkbenchPointer is a no-op and does NOT break active gesture
+  ctx.attachWorkbenchPointer(c1, 'q1');
+  c1.onpointermove({ pointerType: 'touch', pointerId: 3, clientX: 300, clientY: 103 });
+  assert.equal(wbState.hoverIdx, 3);
+  c1.onpointerup({ pointerType: 'touch', pointerId: 3, clientX: 300, clientY: 103 });
+  assert.equal(c1._captured.has(3), false);
+  assert.equal(wbState.pointerLocked, true);
+
+  // D. Clean tap on locked spot unlocks crosshair
+  c1.onpointerdown({ pointerType: 'touch', pointerId: 4, clientX: 300, clientY: 100 });
+  c1.onpointerup({ pointerType: 'touch', pointerId: 4, clientX: 301, clientY: 101 });
+  assert.equal(wbState.pointerLocked, false);
+  assert.equal(wbState.hoverIdx, null);
+
+  // E. Q4 touch tap-to-anchor fires onClickIdx once even when handler re-invokes attachWorkbenchPointer & synthetic click follows
+  const c4 = makeCanvas();
+  const clicks = [];
+  const onQ4Click = (idx) => {
+    clicks.push(idx);
+    ctx.attachWorkbenchPointer(c4, 'q4', onQ4Click);
+  };
+  ctx.attachWorkbenchPointer(c4, 'q4', onQ4Click);
+  nowMs = 5000;
+  c4.onpointerdown({ pointerType: 'touch', pointerId: 5, clientX: 200, clientY: 100 });
+  c4.onpointerup({ pointerType: 'touch', pointerId: 5, clientX: 200, clientY: 100 });
+  assert.deepEqual(clicks, [2]);
+  // Follow-up synthetic browser click 40ms later must be ignored
+  nowMs = 5040;
+  c4.onclick({ clientX: 200, clientY: 100 });
+  assert.deepEqual(clicks, [2]);
+  // Genuine mouse click >450ms later fires normally
+  nowMs = 5600;
+  c4.onclick({ clientX: 300, clientY: 100 });
+  assert.deepEqual(clicks, [2, 3]);
+});
+
+test('scheduleLayoutSync latches forceRebuild=true across trailing window.resize events', () => {
+  const schedMatch = html.match(/let _layoutTimer = null;\nlet _pendingForceRebuild = false;\nlet _pendingNonVvSource = false;[\s\S]*?function scheduleLayoutSync\([\s\S]*?\n\}\n/);
+  assert.ok(schedMatch, 'Must find layout sync scheduler in index.html');
+
+  const syncCalls = [];
+  let pendingTimerFn = null;
+  let timerId = 0;
+  const ctx = {
+    window: { innerWidth: 890, innerHeight: 626, visualViewport: { scale: 1 } },
+    wbState: { lastLayoutState: { width: 626, height: 890, tier: 'duo-portrait', orientation: 'portrait', posture: 'continuous:h1:v1', isExpanded: false, expFull: 0 }, expandedQuad: null },
+    wbHistory: null,
+    setTimeout: (fn) => { pendingTimerFn = fn; return ++timerId; },
+    clearTimeout: () => { pendingTimerFn = null; },
+    requestAnimationFrame: (fn) => fn(),
+  };
+  // Instrument syncResponsiveLayout wrapper after loading
+  vm.createContext(ctx);
+  vm.runInContext(schedMatch[0], ctx);
+  const origSync = ctx.syncResponsiveLayout;
+  ctx.syncResponsiveLayout = (force, fromVv) => {
+    syncCalls.push({ force: !!force, fromVv: !!fromVv });
+    return origSync(force, fromVv);
+  };
+
+  // orientationchange sets forceRebuild=true (180ms), then trailing window.resize sets forceRebuild=false (120ms)
+  ctx.scheduleLayoutSync(true, 180, 'orientation');
+  ctx.scheduleLayoutSync(false, 120, 'window');
+  assert.ok(pendingTimerFn, 'timer must be scheduled');
+  pendingTimerFn();
+  assert.deepEqual(syncCalls, [{ force: true, fromVv: false }]);
+
+  // Subsequent standalone window.resize must NOT stay stuck at force=true
+  ctx.scheduleLayoutSync(false, 120, 'window');
+  pendingTimerFn();
+  assert.deepEqual(syncCalls, [
+    { force: true, fromVv: false },
+    { force: false, fromVv: false },
+  ]);
 });
