@@ -24,8 +24,10 @@ confirmation, 1-day display only):
 
 Python 3.12 stdlib only — zero pip installs required.
 """
+import argparse
 import concurrent.futures
 import csv
+import hashlib
 import io
 import json
 import os
@@ -39,6 +41,8 @@ import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+
+import workbench_history as wh
 
 UA = {
     "User-Agent": (
@@ -265,10 +269,12 @@ def cnbc_quotes_batch(symbols=None, timeout=12):
     Returns dict keyed by CNBC symbol (e.g. '.SPX', '.DXY', 'BTC=').
     """
     if symbols is None:
-        cnbc_syms = [CNBC_CHART_MAP[s] for s, _, _ in SYMBOLS]
+        cnbc_syms = [CNBC_CHART_MAP[s] for s, _, _ in SYMBOLS] + [
+            "US2Y", "@CL.2", "@HG.1", "@VX.1",
+        ]
     else:
         cnbc_syms = [CNBC_CHART_MAP[s] if s in CNBC_CHART_MAP else str(s) for s in symbols]
-    sym_param = "|".join(cnbc_syms)
+    sym_param = "|".join(dict.fromkeys(cnbc_syms))
     url = (
         "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol"
         f"?symbols={sym_param}&requestMethod=itv&noform=1&partnerId=2"
@@ -1107,7 +1113,17 @@ def compute_signals(by_sym):
     return signals, summary
 
 
-def build():
+def compute_latest_hash(doc):
+    """Compute canonical SHA-256 hash of latest_macro_data excluding volatile timestamps/private keys."""
+    clone = {
+        k: v for k, v in doc.items()
+        if k not in ("fetchedAt", "contentHash") and not str(k).startswith("_")
+    }
+    raw = json.dumps(clone, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def build(include_workbench=False, backfill=False):
     YAHOO_BREAKER.reset()
     prev = load_previous()
     prev_macro = {m["symbol"]: m for m in (prev or {}).get("macro", [])}
@@ -1270,7 +1286,7 @@ def build():
         if not m.get("stale") and m.get("source") not in PRIMARY_SOURCES
     ]
 
-    return {
+    doc = {
         "schemaVersion": 2,
         "fetchedAt": datetime.now(timezone.utc).isoformat(),
         "dataAsOf": data_asof,
@@ -1286,9 +1302,37 @@ def build():
         "liquidity": liquidity,
     }
 
+    if include_workbench:
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        hist_path = os.path.join(base_dir, "data", "macro_history.json")
+        seed_dir = os.path.join(base_dir, "data", "seed")
+        prev_hist = wh.load_previous_history(hist_path)
+        hist_doc = wh.build_workbench_history(
+            prev_history=prev_hist,
+            cnbc_quotes=cnbc_quotes,
+            treasury=treasury,
+            seed_dir=seed_dir,
+            backfill=backfill,
+        )
+        doc["workbenchMeta"] = wh.build_workbench_meta(hist_doc)
+        doc["_workbench_history"] = hist_doc
 
-def write_json_atomic(out_path, data):
-    """Write JSON atomically via temp file + os.replace."""
+    doc["contentHash"] = compute_latest_hash(doc)
+    return doc
+
+
+def write_json_atomic(out_path, data, skip_if_unchanged=False):
+    """Write JSON atomically via temp file + os.replace. Returns True if written."""
+    clean = {k: v for k, v in data.items() if not str(k).startswith("_")}
+    if skip_if_unchanged and os.path.exists(out_path) and clean.get("contentHash"):
+        try:
+            with open(out_path, encoding="utf-8") as f:
+                prev = json.load(f)
+            if isinstance(prev, dict) and prev.get("contentHash") == clean.get("contentHash"):
+                return False
+        except Exception:  # noqa: BLE001
+            pass
+
     out_dir = os.path.dirname(os.path.abspath(out_path))
     os.makedirs(out_dir, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(
@@ -1298,7 +1342,7 @@ def write_json_atomic(out_path, data):
     )
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=1)
+            json.dump(clean, f, ensure_ascii=False, indent=1)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp_path, out_path)
@@ -1308,20 +1352,115 @@ def write_json_atomic(out_path, data):
         except OSError:
             pass
         raise
+    return True
 
 
-def main():
-    data = build()
-    out_path = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)),
-        "data",
-        "latest_macro_data.json",
+def inject_into_html(latest_doc, hist_doc=None, html_path=None):
+    """Inject latest + history snapshots into index.html between __EMBEDDED_DATA__ markers.
+
+    Guarantees 100% offline / file:// / Review-panel resilience with zero fetch failure.
+    Returns True if index.html changed and was written atomically.
+    """
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    target = html_path or os.path.join(base_dir, "index.html")
+    if not os.path.exists(target):
+        return False
+    with open(target, encoding="utf-8") as f:
+        content = f.read()
+    start_tag = "/* __EMBEDDED_DATA_START__ */"
+    end_tag = "/* __EMBEDDED_DATA_END__ */"
+    if start_tag not in content or end_tag not in content:
+        return False
+
+    clean_latest = {k: v for k, v in latest_doc.items() if not str(k).startswith("_")}
+    lat_str = json.dumps(clean_latest, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    if hist_doc is not None:
+        hist_str = json.dumps(hist_doc, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    else:
+        hist_str = "null"
+
+    replacement = (
+        f"{start_tag}\n"
+        f"window.__EMBEDDED_MACRO_DATA__ = {lat_str};\n"
+        f"window.__EMBEDDED_MACRO_HISTORY__ = {hist_str};\n"
+        f"{end_tag}"
     )
-    write_json_atomic(out_path, data)
+    s_idx = content.index(start_tag)
+    e_idx = content.index(end_tag) + len(end_tag)
+    existing_block = content[s_idx:e_idx]
+    lat_hash = clean_latest.get("contentHash")
+    hist_hash = hist_doc.get("contentHash") if isinstance(hist_doc, dict) else None
+    if lat_hash and f'"contentHash":"{lat_hash}"' in existing_block:
+        if not hist_hash or f'"contentHash":"{hist_hash}"' in existing_block:
+            return False
+
+    updated = content[:s_idx] + replacement + content[e_idx:]
+    if updated == content:
+        return False
+
+    out_dir = os.path.dirname(os.path.abspath(target))
+    fd, tmp_path = tempfile.mkstemp(prefix=".index.", suffix=".tmp", dir=out_dir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(updated)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, target)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+    return True
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Daily Macro Dashboard data updater")
+    parser.add_argument(
+        "--backfill",
+        action="store_true",
+        help="Force full 3-year cold backfill for CBOE PCC + VX futures history",
+    )
+    parser.add_argument(
+        "--skip-workbench",
+        action="store_true",
+        help="Update only data/latest_macro_data.json without building macro_history.json",
+    )
+    parser.add_argument(
+        "--no-embed",
+        action="store_true",
+        help="Skip injecting embedded offline snapshots into index.html",
+    )
+    args = parser.parse_args([] if argv is None else list(argv))
+
+    data = build(include_workbench=not args.skip_workbench, backfill=args.backfill)
+    hist_doc = data.pop("_workbench_history", None)
+
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    out_path = os.path.join(base_dir, "data", "latest_macro_data.json")
+    hist_path = os.path.join(base_dir, "data", "macro_history.json")
+    html_path = os.path.join(base_dir, "index.html")
+
+    wrote_latest = write_json_atomic(out_path, data, skip_if_unchanged=True)
+    wrote_hist = False
+    if hist_doc is not None:
+        wrote_hist = wh.write_history_atomic(hist_path, hist_doc, skip_if_unchanged=True)
+    wrote_html = False
+    if not args.no_embed and os.path.exists(html_path):
+        embed_hist = hist_doc if hist_doc is not None else wh.load_previous_history(hist_path)
+        wrote_html = inject_into_html(data, embed_hist, html_path=html_path)
 
     liq = data["liquidity"]
     stale_symbols = data.get("staleSymbols", [])
-    print(f"wrote {out_path}")
+    print(f"{'wrote' if wrote_latest else 'unchanged'} {out_path}")
+    if hist_doc is not None:
+        print(
+            f"{'wrote' if wrote_hist else 'unchanged'} {hist_path} "
+            f"(bars={len(hist_doc['dates'])}, asOf={hist_doc['asOfDate']}, hash={hist_doc['contentHash'][:12]})"
+        )
+    if not args.no_embed and os.path.exists(html_path):
+        print(f"{'embedded' if wrote_html else 'unchanged'} {html_path}")
     print(f"macro indicators: {len(data['macro'])}")
     if liq:
         c = liq["current"]
@@ -1348,4 +1487,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

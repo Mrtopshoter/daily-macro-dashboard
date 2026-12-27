@@ -1,7 +1,7 @@
 {
  "schemaVersion": 2,
- "fetchedAt": "2026-12-27T05:42:02.349361+00:00",
- "dataAsOf": "2026-12-27T05:41:00+00:00",
+ "fetchedAt": "2026-12-27T08:14:35.247320+00:00",
+ "dataAsOf": "2026-12-27T08:14:00+00:00",
  "marketAsOfDate": "2026-12-24",
  "degraded": false,
  "staleSymbols": [],
@@ -173,11 +173,11 @@
    "symbol": "BTC-USD",
    "name": "比特币现货",
    "unit": "USD",
-   "price": 49265.62,
+   "price": 49627.98,
    "prevClose": 49201.37,
-   "changeAbs": 64.25,
-   "changePct": 0.1305857946638478,
-   "asOf": "2026-12-27T05:41:00+00:00",
+   "changeAbs": 426.6100000000006,
+   "changePct": 0.8670693519306485,
+   "asOf": "2026-12-27T08:14:00+00:00",
    "asOfDate": "2026-12-27",
    "asOfIsApprox": false,
    "spark": [
@@ -211,7 +211,7 @@
     48578.8,
     49785.13,
     49201.37,
-    49265.62
+    49627.98
    ],
    "sparkDates": [
     "2026-11-27",
@@ -962,5 +962,41 @@
    "dxy": "DX-Y.NYB close (CNBC)",
    "yields": "U.S. Treasury Daily Par Yield Curve Rates (official CSV)"
   }
- }
+ },
+ "workbenchMeta": {
+  "historyFile": "data/macro_history.json",
+  "historyHash": "c8cf4dce7d4f986ecce86be8cdbb0c41dc2ccc8c5be6d284fd8b6b3c5dd3b037",
+  "asOfDate": "2026-12-24",
+  "bars": 753,
+  "pccAsOf": "2026-12-24",
+  "activeContracts": {
+   "cl": {
+    "m1": "CLG27",
+    "m2": "CLH27",
+    "m3": "CLJ27",
+    "m1Expiry": "2027-01-20"
+   },
+   "vx": {
+    "m1": "VXF27",
+    "m2": "VXG27",
+    "m3": "VXH27",
+    "m1Expiry": "2027-01-20"
+   }
+  },
+  "latest": {
+   "pcc": 0.62,
+   "pccPrev": 0.6577,
+   "pccEma21": 0.819,
+   "vx1Vx2": -1.0411,
+   "vx1Vx2Prev": -0.9475,
+   "cl1Cl2": 0.9,
+   "cl1Cl2Prev": 0.84,
+   "hg1": 5.5135,
+   "hg1Prev": 5.4715,
+   "us10y": 5.028,
+   "us02y": 4.855,
+   "us10yUs02y": 0.173
+  }
+ },
+ "contentHash": "75ce98267cb8eac22147e0054953d8646d3f91f45fdddf2e09f4d696b2954650"
 }
