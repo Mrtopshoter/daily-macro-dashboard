@@ -22,6 +22,15 @@ confirmation, 1-day display only):
   Q3 DXY down + spread up   = liquidity release (best)
   Q4 DXY down + spread down = recession / safe-haven
 
+Shadow layer (影子验证, 2026-12-27): copper/gold, oil/gold, VX futures
+monthly spread red/blue light, Cboe total put/call vs EMA21 deviation,
+bear/bull steepening split -> data/shadow_macro.json. Shadow only; it
+never feeds the 8-indicator quadrant verdict, and a shadow failure
+degrades the shadow file only (flagged stale/degraded), never the
+main pipeline. Ported from the local pre-schemaVersion-2 build and
+adapted to this file's series/treasury/liquidity shapes (CNBC-primary
+CL/GC series reused, HG via CNBC @HG.1 -> Yahoo HG=F -> TradingView).
+
 Python 3.12 stdlib only — zero pip installs required.
 """
 import argparse
@@ -1123,6 +1132,328 @@ def compute_latest_hash(doc):
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+# ---------------------------------------------------------------------------
+# Shadow layer (影子验证, added 2026-12-27): Market-Data-style ratios /
+# spreads / decomposition, computed deterministically and written to
+# data/shadow_macro.json. It never feeds the 8-indicator quadrant verdict.
+# Rules encoded here (not in prompts):
+#   VX spread  = front monthly VX settle - second monthly VX settle;
+#                <0 blue (contango), >0 red (backwardation).
+#   PCC alert  = Cboe TOTAL put/call vs its EMA21 deviation < -20%.
+#     (Note: workbench_history PCC is the Eq+Idx formula for the 2x2
+#      panel; the shadow PCC deliberately keeps the local total-ratio
+#      definition the holdings dashboard linkage was built against.)
+#   Steepening = 5-trading-day slopes of Treasury 2Y and 10Y separately.
+# Every entry carries source + asOfDate; any fallback is flagged stale
+# and listed in "degraded" -- never a silent substitution. Each item is
+# isolated: one failure degrades that item only.
+# ---------------------------------------------------------------------------
+
+def load_previous_shadow():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "data", "shadow_macro.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _shadow_ratio_series(num_rows, den_rows):
+    """Date-aligned ratio series from two [(date, close)] lists."""
+    den = {d: c for d, c in den_rows if d}
+    return [(d, c / den[d]) for d, c in num_rows if d and d in den and den[d]]
+
+
+def _shadow_ratio_entry(rows, source, stale=False):
+    if len(rows) < 6:
+        return None
+    cur_d, cur = rows[-1]
+    chg5 = (cur / rows[-6][1] - 1) * 100
+    chg20 = (cur / rows[-21][1] - 1) * 100 if len(rows) > 20 else None
+    return {"value": cur, "asOfDate": cur_d, "chg5Pct": round(chg5, 2),
+            "chg20Pct": round(chg20, 2) if chg20 is not None else None,
+            "spark": [round(c, 6) for _, c in rows[-31:]],
+            "source": source, "stale": stale}
+
+
+def _shadow_hg_rows(prev_shadow):
+    """Copper front-month closes: CNBC @HG.1, else Yahoo HG=F, else TV
+    point, else stale. Returns (rows_or_None, source_label, stale)."""
+    try:
+        bars = wh.cnbc_harmony_bars("@HG.1", range_="3M")
+        rows = sorted(bars.items())
+        if len(rows) > 5:
+            return rows, "CNBC (@HG.1)", False
+        raise RuntimeError(f"CNBC @HG.1: too few rows ({len(rows)})")
+    except Exception as e:  # noqa: BLE001
+        print(f"warn: shadow HG CNBC failed ({e}); trying Yahoo HG=F",
+              file=sys.stderr)
+    try:
+        rows, _meta = yahoo_chart("HG=F")
+        return rows, "Yahoo Finance (HG=F)", False
+    except Exception as e:  # noqa: BLE001
+        print(f"warn: shadow HG Yahoo failed ({e}); trying TradingView",
+              file=sys.stderr)
+    try:
+        url = ("https://scanner.tradingview.com/symbol?symbol="
+               + urllib.parse.quote("COMEX:HG1!", safe="")
+               + "&fields=close,change")
+        doc = json.loads(fetch(url, timeout=10))
+        price = float(doc["close"])
+        today = last_trading_date_ny()
+        return [(today, price)], "TradingView (COMEX:HG1! 单点)", False
+    except Exception as e:  # noqa: BLE001
+        print(f"warn: shadow HG TradingView failed ({e})", file=sys.stderr)
+    old = (prev_shadow or {}).get("copperGold")
+    if old and old.get("spark"):
+        print("warn: shadow HG all sources failed; copper/gold stale",
+              file=sys.stderr)
+        return None, "上一版影子快照", True
+    return None, None, True
+
+
+def _shadow_vx_spread():
+    """Front/second monthly VX settlement spread from Cboe official CSV.
+
+    Endpoint: www-api.cboe.com/us/futures/market_statistics/settlement/
+    csv?dt=YYYY-MM-DD (linked from Cboe's settlement page). Monthly
+    contracts match VX/<month-code><year-digit>; weekly contracts
+    (VX51/Z6 etc.) are ignored -- TV's VX1!/VX2! are the monthly pair
+    (verified 2026-12-27: 18.5566-19.5977=-1.041 vs TV -1.040).
+    TradingView scanner has VX1! but VX2! returns 404, so it cannot
+    serve as spread fallback; failure degrades to stale, flagged.
+    """
+    monthly = re.compile(r"^VX/[FGHJKMNQUVXZ]\d$")
+    today = datetime.now(timezone.utc).date()
+    for back in range(8):
+        d = today - timedelta(days=back)
+        url = ("https://www-api.cboe.com/us/futures/market_statistics/"
+               f"settlement/csv?dt={d.isoformat()}")
+        try:
+            text = fetch(url, timeout=12).decode("utf-8", "replace")
+        except Exception as e:  # noqa: BLE001
+            print(f"warn: Cboe VX settlement {d} failed ({e})",
+                  file=sys.stderr)
+            continue
+        contracts = []
+        for row in csv.reader(io.StringIO(text)):
+            if len(row) >= 4 and row[0] == "VX" and monthly.match(row[1]):
+                try:
+                    contracts.append((row[2], row[1], float(row[3])))
+                except ValueError:
+                    continue
+        contracts.sort()
+        if len(contracts) >= 2:
+            (exp1, sym1, p1), (exp2, sym2, p2) = contracts[0], contracts[1]
+            spread = round(p1 - p2, 4)
+            return {"value": spread, "front": p1, "second": p2,
+                    "frontSymbol": sym1, "secondSymbol": sym2,
+                    "frontExpiry": exp1, "secondExpiry": exp2,
+                    "asOfDate": d.isoformat(),
+                    "light": "blue" if spread < 0 else "red",
+                    "verdict": ("蓝灯 · Contango：从容顺势去杠杆 / 低价买保护窗口"
+                                if spread < 0 else
+                                "红灯 · Backwardation：踩踏急刹模式"),
+                    "source": "Cboe 官方 VX 期货日结算价 CSV",
+                    "stale": False}
+    raise RuntimeError("Cboe VX settlement: no monthly pair in last 8 days")
+
+
+def _shadow_pcc_history(prev_shadow):
+    """Cboe total put/call ratio history, merged with the stored series.
+
+    Official per-day JSON: cdn.cboe.com/data/us/options/
+    market_statistics/daily/{date}_daily_options ("TOTAL PUT/CALL
+    RATIO"). The old bulk CSV froze in 2019, so history is accumulated
+    in shadow_macro.json; each run fetches only missing weekdays in
+    the last 95 days (first run backfills ~65 trading days for EMA21).
+    """
+    hist = dict((prev_shadow or {}).get("pccHistory", {}))
+    today = datetime.now(timezone.utc).date()
+    fetched = failed = 0
+    for back in range(95, -1, -1):
+        d = today - timedelta(days=back)
+        if d.weekday() >= 5 or d.isoformat() in hist:
+            continue
+        url = ("https://cdn.cboe.com/data/us/options/market_statistics/"
+               f"daily/{d.isoformat()}_daily_options")
+        try:
+            doc = json.loads(fetch(url, timeout=10))
+            val = next(r["value"] for r in doc["ratios"]
+                       if r["name"] == "TOTAL PUT/CALL RATIO")
+            hist[d.isoformat()] = float(val)
+            fetched += 1
+        except Exception:  # noqa: BLE001 - holidays return 403
+            failed += 1
+    if fetched or failed:
+        print(f"info: shadow PCC backfill fetched={fetched} skipped={failed}",
+              file=sys.stderr)
+    cutoff = (today - timedelta(days=180)).isoformat()
+    return {d: v for d, v in sorted(hist.items()) if d >= cutoff}
+
+
+def _shadow_pcc_entry(hist):
+    rows = sorted(hist.items())
+    if len(rows) < 22:
+        return None
+    vals = [v for _, v in rows]
+    ema = sum(vals[:21]) / 21
+    k = 2 / 22
+    for v in vals[21:]:
+        ema = v * k + ema * (1 - k)
+    cur_d, cur = rows[-1]
+    dev = (cur / ema - 1) * 100
+    return {"value": cur, "ema21": round(ema, 4),
+            "deviationPct": round(dev, 1), "asOfDate": cur_d,
+            "alert": dev < -20,
+            "verdict": ("场内保护枯竭 · 严禁追高加杠杆（环境信号，"
+                        "不覆盖去杠杆阶梯判档）" if dev < -20 else
+                        "保护需求未枯竭"),
+            "spark": vals[-31:],
+            "source": "Cboe 官方每日 Total Put/Call Ratio",
+            "stale": False}
+
+
+def _shadow_steepening_entry(treasury, liquidity, yields_source=None):
+    """Bear/bull steepening split from Treasury 2Y/10Y 5-day slopes."""
+    dates = sorted((treasury or {}).keys())
+    if len(dates) < 6:
+        return None
+    cur_d, base_d = dates[-1], dates[-6]
+    y2, y10 = treasury[cur_d]
+    b2, b10 = treasury[base_d]
+    y2_bp = round((y2 - b2) * 100)
+    y10_bp = round((y10 - b10) * 100)
+    spread_bp = y10_bp - y2_bp
+    if spread_bp > 0 and y2_bp < 0 and y2_bp < y10_bp:
+        kind = "牛陡 · 真降息定价（2Y 跌更快）"
+    elif spread_bp > 0 and y10_bp > 0 and y10_bp > y2_bp:
+        kind = "熊陡 · 长端抛售（10Y 涨更快）" + ("，10Y 已破 5%" if y10 >= 5 else "")
+    elif spread_bp < 0 and y2_bp > 0 and y2_bp > y10_bp:
+        kind = "熊平 · 加息定价（2Y 涨更快）"
+    elif spread_bp < 0 and y10_bp < 0 and y10_bp < y2_bp:
+        kind = "牛平 · 避险买长债（10Y 跌更快）"
+    else:
+        kind = "利差基本横盘，两端同向"
+    return {"asOfDate": cur_d, "baseDate": base_d, "y2": y2, "y10": y10,
+            "y2Bp5": y2_bp, "y10Bp5": y10_bp, "spreadBp5": spread_bp,
+            "kind": kind,
+            "oldSpreadDir5": (liquidity or {}).get("spreadDir5"),
+            "oldQuadrant5": (liquidity or {}).get("quadrant5"),
+            "source": yields_source or TREASURY_OFFICIAL_SOURCE,
+            "stale": False}
+
+
+def build_shadow(series_by_symbol, treasury, liquidity, by_sym=None,
+                 yields_source=None):
+    """Build the shadow document; never raises for a single bad item."""
+    prev_shadow = load_previous_shadow()
+    degraded = []
+
+    def stale_of(key):
+        degraded.append(key)
+        old = (prev_shadow or {}).get(key)
+        return dict(old, stale=True) if old else None
+
+    by_sym = by_sym or {}
+    gc_source = (by_sym.get("GC=F") or {}).get("source") or "GC=F"
+    cl_source = (by_sym.get("CL=F") or {}).get("source") or "CL=F"
+    gc_rows = series_by_symbol.get("GC=F", [])
+    cl_rows = series_by_symbol.get("CL=F", [])
+
+    # 1) copper/gold (HG fetched here; GC series already fetched once)
+    try:
+        hg, hg_source, hg_stale = _shadow_hg_rows(prev_shadow)
+        if hg and not hg_stale and len(hg) > 5:
+            copper_gold = _shadow_ratio_entry(
+                _shadow_ratio_series(hg, gc_rows),
+                f"{hg_source} ÷ GC=F（{gc_source}，自算）") \
+                or stale_of("copperGold")
+        elif hg and not hg_stale:
+            # TradingView single point: value only, no aligned history
+            gc_last = gc_rows[-1][1] if gc_rows else None
+            copper_gold = ({"value": hg[-1][1] / gc_last,
+                            "asOfDate": hg[-1][0], "chg5Pct": None,
+                            "chg20Pct": None, "spark": [],
+                            "source": f"{hg_source} ÷ GC=F 最新价"
+                                      f"（{gc_source}，自算）",
+                            "stale": False} if gc_last
+                           else stale_of("copperGold"))
+        else:
+            copper_gold = stale_of("copperGold")
+    except Exception as e:  # noqa: BLE001
+        print(f"warn: shadow copper/gold failed ({e})", file=sys.stderr)
+        copper_gold = stale_of("copperGold")
+
+    # 2) oil/gold (CL/GC series already fetched once for the main doc)
+    try:
+        oil_gold = _shadow_ratio_entry(
+            _shadow_ratio_series(cl_rows, gc_rows),
+            f"CL=F（{cl_source}）÷ GC=F（{gc_source}，自算）") \
+            or stale_of("oilGold")
+    except Exception as e:  # noqa: BLE001
+        print(f"warn: shadow oil/gold failed ({e})", file=sys.stderr)
+        oil_gold = stale_of("oilGold")
+
+    # 3) VX futures spread red/blue light
+    try:
+        vx = _shadow_vx_spread()
+    except Exception as e:  # noqa: BLE001
+        print(f"warn: shadow VX spread failed ({e}); stale", file=sys.stderr)
+        vx = stale_of("vxSpread")
+
+    # 4) PCC (total) vs EMA21 deviation
+    try:
+        hist = _shadow_pcc_history(prev_shadow)
+    except Exception as e:  # noqa: BLE001
+        print(f"warn: shadow PCC history failed ({e})", file=sys.stderr)
+        hist = dict((prev_shadow or {}).get("pccHistory", {}))
+    pcc = _shadow_pcc_entry(hist)
+    if pcc is None:
+        print("warn: shadow PCC history too short; stale", file=sys.stderr)
+        pcc = stale_of("pcc")
+
+    # 5) bear/bull steepening decomposition
+    try:
+        steep = _shadow_steepening_entry(treasury, liquidity,
+                                         yields_source=yields_source) \
+            or stale_of("steepening")
+    except Exception as e:  # noqa: BLE001
+        print(f"warn: shadow steepening failed ({e})", file=sys.stderr)
+        steep = stale_of("steepening")
+
+    return {
+        "fetchedAt": datetime.now(timezone.utc).isoformat(),
+        "shadow": True,
+        "note": "影子验证层：不参与 8 指标四象限主判定；原油月差 CL1−CL2 "
+                "本轮未做（换月维护成本高）。",
+        "degraded": degraded,
+        "copperGold": copper_gold,
+        "oilGold": oil_gold,
+        "vxSpread": vx,
+        "pcc": pcc,
+        "pccHistory": hist,
+        "steepening": steep,
+    }
+
+
+def _degraded_shadow():
+    """Last-resort shadow doc when build_shadow itself fails outright."""
+    prev_shadow = load_previous_shadow() or {}
+    shadow = dict(prev_shadow,
+                  fetchedAt=datetime.now(timezone.utc).isoformat(),
+                  shadow=True, degraded=["shadowBuildFailed"])
+    shadow.setdefault("note", "影子验证层：不参与 8 指标四象限主判定。")
+    shadow.setdefault("pccHistory", {})
+    for key in ("copperGold", "oilGold", "vxSpread", "pcc", "steepening"):
+        if isinstance(shadow.get(key), dict):
+            shadow[key] = dict(shadow[key], stale=True)
+        else:
+            shadow[key] = None
+    return shadow
+
+
 def build(include_workbench=False, backfill=False):
     YAHOO_BREAKER.reset()
     prev = load_previous()
@@ -1302,6 +1633,18 @@ def build(include_workbench=False, backfill=False):
         "liquidity": liquidity,
     }
 
+    # Shadow layer: separate output file, never feeds the quadrant
+    # verdict. Isolated so a shadow failure degrades the shadow file
+    # only (flagged), never the main pipeline.
+    try:
+        doc["_shadow"] = build_shadow(
+            series_by_symbol, treasury, liquidity,
+            by_sym=by_sym, yields_source=yields_source,
+        )
+    except Exception as e:  # noqa: BLE001
+        print(f"warn: shadow build failed ({e})", file=sys.stderr)
+        doc["_shadow"] = _degraded_shadow()
+
     if include_workbench:
         base_dir = os.path.dirname(os.path.abspath(__file__))
         hist_path = os.path.join(base_dir, "data", "macro_history.json")
@@ -1436,11 +1779,28 @@ def main(argv=None):
 
     data = build(include_workbench=not args.skip_workbench, backfill=args.backfill)
     hist_doc = data.pop("_workbench_history", None)
+    shadow_doc = data.pop("_shadow", None)
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
     out_path = os.path.join(base_dir, "data", "latest_macro_data.json")
     hist_path = os.path.join(base_dir, "data", "macro_history.json")
     html_path = os.path.join(base_dir, "index.html")
+
+    shadow_path = os.path.join(base_dir, "data", "shadow_macro.json")
+    if shadow_doc is not None:
+        try:
+            write_json_atomic(shadow_path, shadow_doc)
+            print(f"wrote {shadow_path} degraded={shadow_doc.get('degraded')}")
+            for key in ("copperGold", "oilGold", "vxSpread", "pcc",
+                        "steepening"):
+                e = shadow_doc.get(key)
+                print(f"shadow {key}: "
+                      f"{e.get('value', e.get('kind')) if e else None} "
+                      f"asOf={e.get('asOfDate') if e else None} "
+                      f"stale={e.get('stale') if e else None}")
+        except Exception as e:  # noqa: BLE001 - shadow never sinks main
+            print(f"WARN: shadow write failed ({e}); main pipeline "
+                  "continues, previous shadow file kept", file=sys.stderr)
 
     wrote_latest = write_json_atomic(out_path, data, skip_if_unchanged=True)
     wrote_hist = False
