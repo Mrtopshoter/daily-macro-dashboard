@@ -1,7 +1,7 @@
 {
  "schemaVersion": 2,
- "fetchedAt": "2027-01-02T06:06:33.314255+00:00",
- "dataAsOf": "2027-01-02T06:06:00+00:00",
+ "fetchedAt": "2027-01-02T14:12:02.520870+00:00",
+ "dataAsOf": "2027-01-02T14:12:00+00:00",
  "marketAsOfDate": "2026-12-31",
  "degraded": false,
  "staleSymbols": [],
@@ -173,11 +173,11 @@
    "symbol": "BTC-USD",
    "name": "比特币现货",
    "unit": "USD",
-   "price": 46875.95,
+   "price": 46723.91,
    "prevClose": 47821.57,
-   "changeAbs": -945.6200000000026,
-   "changePct": -1.9773922102515717,
-   "asOf": "2027-01-02T06:06:00+00:00",
+   "changeAbs": -1097.6599999999962,
+   "changePct": -2.29532405565103,
+   "asOf": "2027-01-02T14:12:00+00:00",
    "asOfDate": "2027-01-02",
    "asOfIsApprox": false,
    "spark": [
@@ -211,7 +211,7 @@
     48823.11,
     49352.96,
     47821.57,
-    46875.95
+    46723.91
    ],
    "sparkDates": [
     "2026-12-03",
@@ -998,5 +998,5 @@
    "us10yUs02y": 0.217
   }
  },
- "contentHash": "59d4dd014ea32c2e0b47e609b319103884b9b7cc09c460a7f0ce5073ad853094"
+ "contentHash": "97c1ceec09d4ef6aaa9374736c96e24bbebed48db3f47765e51655343f2e9ad8"
 }
